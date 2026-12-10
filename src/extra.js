@@ -171,9 +171,9 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
     <div class="kpi"><small>Laporan bulan ini</small><b>${fmtN(repM)}</b><i class="nt">${new Date().toLocaleDateString('id-ID',{month:'long'})}</i></div></div>`;
   // peringatan
   const warn=[];SOC.conns.forEach(c=>{const n=(c.username?'@'+c.username:c.name)+' ('+PNAME[c.platform]+')';
-    if(c.last_error)warn.push(n+' gagal ditarik. '+(ROLE==='admin'?'Buka Atur lalu ketuk Perbarui.':'Kabari admin.'));
+    if(c.last_error)warn.push(n+' gagal diperbarui. '+(ROLE==='admin'?'Buka Atur lalu ketuk Perbarui.':'Kabari admin.'));
     else if(c.token_expires_at&&new Date(c.token_expires_at)-now<7*D)warn.push(n+' sambungannya habis '+new Date(c.token_expires_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+'. '+(ROLE==='admin'?'Sambungkan ulang di Atur.':'Kabari admin.'));
-    else if(c.last_synced_at&&now-new Date(c.last_synced_at)>6*36e5)warn.push(n+' belum ditarik lebih dari 6 jam.')});
+    else if(c.last_synced_at&&now-new Date(c.last_synced_at)>(c.platform==='x'?30:6)*36e5)warn.push(n+' belum diperbarui lebih dari '+(c.platform==='x'?30:6)+' jam.')});
   if(SOC.err)warn.unshift('Data akun gagal dimuat: '+SOC.err);
   h+=warn.length?`<div style="display:grid;gap:8px;margin-bottom:14px">${warn.map(w=>`<div class="alert warn">⚠️ <span>${esc(w)}</span></div>`).join('')}</div>`:(SOC.conns.length?`<div class="alert good" style="margin-bottom:14px">✅ <span>Semua ${SOC.conns.length} sambungan lancar.</span></div>`:'');
   // naik turun
