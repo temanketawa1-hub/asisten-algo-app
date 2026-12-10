@@ -96,3 +96,7 @@ button.acc{text-align:left;font-weight:400;width:100%;justify-content:stretch}
 .addp6 button b{font-size:13px;line-height:1.1}.addp6 button small{font-size:11px;font-weight:600;color:var(--mute);line-height:1.2}
 .addp6 button.off{opacity:.55;border-top-color:#cbbf9f}
 .cgh{display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;margin-top:6px;color:var(--ink)}.cgh span{margin-left:auto;font-weight:600;color:var(--mute)}
+.ins{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;color:var(--mute);font-weight:600}.ins b{color:var(--ink)}
+.ins .dn,.st3 b.dn,.ins b.dn{color:#b42d2d}.st3 b.up,.ins b.up{color:#1f7a4d}
+.spark{display:block;margin:4px 0}.sph{display:flex;align-items:baseline;gap:10px}.sph b{font-size:22px}.sph span{font-size:13px;font-weight:700;color:var(--mute)}
+.sph .up{color:#1f7a4d}.sph .dn{color:#b42d2d}.spx{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}

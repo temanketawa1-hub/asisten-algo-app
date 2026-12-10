@@ -223,6 +223,10 @@ button.acc{text-align:left;font-weight:400;width:100%;justify-content:stretch}
 .addp6 button b{font-size:13px;line-height:1.1}.addp6 button small{font-size:11px;font-weight:600;color:var(--mute);line-height:1.2}
 .addp6 button.off{opacity:.55;border-top-color:#cbbf9f}
 .cgh{display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;margin-top:6px;color:var(--ink)}.cgh span{margin-left:auto;font-weight:600;color:var(--mute)}
+.ins{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;color:var(--mute);font-weight:600}.ins b{color:var(--ink)}
+.ins .dn,.st3 b.dn,.ins b.dn{color:#b42d2d}.st3 b.up,.ins b.up{color:#1f7a4d}
+.spark{display:block;margin:4px 0}.sph{display:flex;align-items:baseline;gap:10px}.sph b{font-size:22px}.sph span{font-size:13px;font-weight:700;color:var(--mute)}
+.sph .up{color:#1f7a4d}.sph .dn{color:#b42d2d}.spx{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
 
 </style>
 </head>
@@ -643,6 +647,24 @@ const akunOf=c=>CA[c.id]||hubAccName(c.id)||c.name||c.username||'Tanpa nama';
 function lastStat(cid){const d=SOC.daily.filter(x=>x.conn_id===cid).sort((a,b)=>a.day<b.day?-1:1);const l=d[d.length-1];
   const ago=new Date(Date.now()-7*864e5).toISOString().slice(0,10);const old=[...d].reverse().find(x=>x.day<=ago)||d[0];
   return{last:l,fol:l?l.followers:null,d7:l&&old&&old!==l&&l.followers!=null&&old.followers!=null?l.followers-old.followers:null,m:(l&&l.metrics)||{}}}
+/* ---- analisis akun: grafik followers, engagement rate, ritme posting ---- */
+function folSeries(conns,days){const D=864e5,out=[],last={};days=days||30;
+  const by={};SOC.daily.forEach(d=>{if(conns.some(c=>c.id===d.conn_id)&&d.followers!=null)(by[d.day]||(by[d.day]=[])).push(d)});
+  const start=Date.now()-days*D;Object.keys(by).filter(k=>new Date(k)<start).sort().forEach(k=>by[k].forEach(d=>last[d.conn_id]=d.followers));
+  for(let i=days;i>=0;i--){const k=new Date(Date.now()-i*D).toISOString().slice(0,10);(by[k]||[]).forEach(d=>last[d.conn_id]=d.followers);const v=Object.values(last);if(v.length)out.push({day:k,v:v.reduce((a,b)=>a+b,0)})}
+  return out}
+function insight(conns){const D=864e5,now=Date.now(),ids=new Set(conns.map(c=>c.id));const ps=SOC.posts.filter(p=>ids.has(p.conn_id)&&p.posted_at);
+  const p28=ps.filter(p=>now-new Date(p.posted_at)<=28*D);let v=0,it=0;p28.forEach(p=>{const m=p.metrics||{};const views=Number(m.views||0);if(!views)return;v+=views;it+=Number(m.total_interactions!=null?m.total_interactions:(m.likes||0)+(m.comments||0)+(m.shares||0))});
+  const er=v>=50?it/v*100:null;const n7=ps.filter(p=>now-new Date(p.posted_at)<=7*D).length;
+  const lastT=ps.reduce((a,p)=>Math.max(a,new Date(p.posted_at).getTime()),0);const idle=lastT?Math.floor((now-lastT)/D):null;
+  return{er,n7,n28:p28.length,idle}}
+const erTxt=er=>er==null?'—':er.toLocaleString('id-ID',{maximumFractionDigits:1})+'%';
+const erLvl=er=>er==null?'':er>=6?'up':er<2?'dn':'';
+const idleTxt=d=>d==null?'belum ada data':d===0?'hari ini':d===1?'kemarin':d+' hari lalu';
+const IDLE=5;
+function spark(pts,w,h,col){if(pts.length<2)return'';const vs=pts.map(p=>p.v),mn=Math.min(...vs),mx=Math.max(...vs),r=mx-mn||1;
+  const xy=pts.map((p,i)=>[i/(pts.length-1)*w,h-4-(p.v-mn)/r*(h-8)]);const d=xy.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join('');
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}"><path d="${d} L${w} ${h} L0 ${h}Z" fill="${col}" opacity=".12"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`}
 const postMetric=(pk,m)=>{m=m||{};if(pk==='ig')return{views:m.views,likes:m.likes,comments:m.comments,share:m.shares,save:m.saved};
   if(pk==='fb')return{views:m.views,likes:m.likes,comments:m.comments,share:m.shares};
   if(pk==='tt')return{views:m.views,likes:m.likes,comments:m.comments,share:m.shares};
@@ -658,7 +680,7 @@ function groups(){const G=new Map();const g=n=>{const k=nk(n);if(!G.has(k))G.set
   return [...G.values()].map(x=>{let fol=0,hasF=false,d7=0,v28=0;x.conns.forEach(c=>{const s=lastStat(c.id);if(s.fol!=null){fol+=s.fol;hasF=true}if(s.d7)d7+=s.d7;v28+=Number(s.m.views||0)});
     const rv={};let rvT=0;x.items.forEach(({it})=>P.forEach(p=>{const d=it.p[p.k];if(d&&!d.blok){const v=num(d.views);rv[p.k]=(rv[p.k]||0)+v;rvT+=v}}));
     const plat=new Set(x.conns.map(c=>PMAP[c.platform]));x.items.forEach(({it})=>P.forEach(p=>{const d=it.p[p.k];if(d&&(d.link||d.views))plat.add(p.k)}));
-    return Object.assign(x,{fol:hasF?fol:null,d7,v28,rv,rvT,plat,nPost:x.items.length})}).sort((a,b)=>(b.v28+b.rvT)-(a.v28+a.rvT))}
+    return Object.assign(x,{fol:hasF?fol:null,d7,v28,rv,rvT,plat,nPost:x.items.length},x.conns.length?insight(x.conns):{er:null,n7:null,n28:0,idle:null})}).sort((a,b)=>(b.v28+b.rvT)-(a.v28+a.rvT))}
 const COLS=['#2e7d6b','#9a6b1f','#7a3e8a','#2f5f9e','#a5483a','#4b6b2a'];
 const avatar=(x,i,s)=>{const img=x.conns.find(c=>c.avatar_url);const ini=x.name.replace(/[^A-Za-z ]/g,'').split(/\s+|(?=[A-Z])/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
   return `<div class="av" style="background:${COLS[i%COLS.length]}${s?`;width:${s}px;height:${s}px;font-size:${Math.round(s/2.8)}px`:''}">${img?`<img src="${esc(img.avatar_url)}" alt="">`:esc(ini)}</div>`};
@@ -674,12 +696,16 @@ function renderAkun(){const el=$('#vAkun');const G=groups();
   if(!G.length)h+=`<div class="empty2">Belum ada akun. Sambungkan Instagram, TikTok, YouTube, Facebook, Threads, atau X di tab Atur, atau isi nama akun di laporan.</div>`;
   G.forEach((x,i)=>{h+=`<button class="acc" data-acc="${esc(nk(x.name))}"><div class="h">${avatar(x,i)}<div><div class="n">${esc(x.name)}</div><div class="s">${x.conns.length} sambungan · ${x.nPost} postingan di laporan</div></div><span class="chev">›</span></div>
     <div class="lg">${P.map(p=>`<span class="${x.plat.has(p.k)?'':'off'}">${logoS(p.k,26)}</span>`).join('')}</div>
-    <div class="st3"><div><b>${fmtN(x.fol)}</b><span>followers ${x.d7?`<span class="${x.d7>0?'up':'dn'}">${x.d7>0?'+':''}${fmtN(x.d7)}</span>`:''}</span></div><div><b>${fmtN(x.v28||null)}</b><span>views 28 hari</span></div><div><b>${fmtN(x.rvT)}</b><span>views laporan</span></div></div></button>`});
+    <div class="st3"><div><b>${fmtN(x.fol)}</b><span>followers ${x.d7?`<span class="${x.d7>0?'up':'dn'}">${x.d7>0?'+':''}${fmtN(x.d7)}</span>`:''}</span></div><div><b>${fmtN(x.v28||null)}</b><span>views 28 hari</span></div><div><b>${fmtN(x.rvT)}</b><span>views laporan</span></div></div>${x.conns.length?`<div class="ins"><span>Engagement <b class="${erLvl(x.er)}">${erTxt(x.er)}</b></span><span>${fmtN(x.n7)} post/minggu</span><span class="${x.idle!=null&&x.idle>=IDLE?'dn':''}">${x.idle!=null&&x.idle>=IDLE?'⚠️ ':''}terakhir ${idleTxt(x.idle)}</span></div>`:''}</button>`});
   el.innerHTML=h+`<p class="ver">Asisten Algo v1</p></div>`;
   el.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>{openAcc=b.dataset.acc;renderAkun();window.scrollTo({top:0})})}
 function renderDetail(x,i){const el=$('#vAkun');const v28=x.v28;
   let h=`<div class="dh"><button class="ib" id="accback" aria-label="Kembali">${ic('back')}</button>${avatar(x,i,44)}<div><div class="n">${esc(x.name)}</div><div style="font-size:13px;opacity:.8">${x.nPost} postingan di laporan</div></div></div><div class="wrap1">`;
   h+=`<div class="acc"><div class="st3"><div><b>${fmtN(x.fol)}</b><span>followers ${x.d7?`<span class="${x.d7>0?'up':'dn'}">${x.d7>0?'+':''}${fmtN(x.d7)}</span>`:''}</span></div><div><b>${fmtN(v28||null)}</b><span>views 28 hari</span></div><div><b>${fmtN(x.rvT)}</b><span>views laporan</span></div></div></div>`;
+  if(x.conns.length){const fs=folSeries(x.conns,30),ch=fs.length>1?fs[fs.length-1].v-fs[0].v:null;
+    h+=`<div class="sec">Followers 30 hari</div><div class="acc">${fs.length>1?`<div class="sph"><b>${fmtN(fs[fs.length-1].v)}</b><span class="${ch>0?'up':ch<0?'dn':''}">${ch>0?'▲ +':ch<0?'▼ ':''}${fmtN(ch)} dalam ${fs.length-1} hari</span></div>${spark(fs,300,70,'#2e7d6b')}<div class="spx"><span>${new Date(fs[0].day).toLocaleDateString('id-ID',{day:'numeric',month:'short'})}</span><span>hari ini</span></div>`:'<p class="hint" style="margin:0">Grafik muncul setelah data terkumpul beberapa hari.</p>'}</div>`;
+    h+=`<div class="sec">Kesehatan konten (28 hari)</div><div class="acc"><div class="st3"><div><b class="${erLvl(x.er)}">${erTxt(x.er)}</b><span>engagement</span></div><div><b>${fmtN(x.n7)}</b><span>post minggu ini</span></div><div><b class="${x.idle!=null&&x.idle>=IDLE?'dn':''}">${x.idle==null?'—':x.idle===0?'Hari ini':x.idle+' hari'}</b><span>terakhir posting</span></div></div>
+      <p class="hint" style="margin:0">${x.er==null?'Engagement dihitung setelah ada views.':x.er>=6?'Engagement bagus: kontennya kena, layak didorong lebih sering.':x.er<2?'Engagement rendah: banyak yang lihat tapi sedikit yang bereaksi. Coba hook atau ajakan komentar yang lebih kuat.':'Engagement normal.'} Engagement = (like + komentar + share) ÷ views.${x.idle!=null&&x.idle>=IDLE?' <b>Akun ini sudah '+x.idle+' hari tidak posting.</b>':''}</p></div>`}
   h+=`<div class="sec">Profil & followers</div><div style="display:grid;gap:8px">`;
   x.conns.forEach(c=>{const k=PMAP[c.platform],p=pOf(k),s=lastStat(c.id);h+=`<a class="prow" style="--pc:${p.c}" href="${esc(profUrl(c))}" target="_blank" rel="noopener">${logoS(k,30)}<div class="u">${PNAME[c.platform]}<small>${esc(c.username?'@'+c.username:c.name)}${c.last_error?' · gagal tarik':''}</small></div><div class="f">${fmtN(s.fol)}<small class="${s.d7>0?'up':s.d7<0?'dn':''}">${s.d7?(s.d7>0?'+':'')+fmtN(s.d7)+' / 7 hari':'followers'}</small></div><span style="color:var(--mute)">${ic('ext',16)}</span></a>`});
   P.filter(p=>!x.conns.some(c=>PMAP[c.platform]===p.k)&&x.plat.has(p.k)).forEach(p=>{h+=`<div class="prow" style="--pc:${p.c}">${logoS(p.k,30)}<div class="u">${p.l}<small>Belum tersambung otomatis, angka dari laporan</small></div><div class="f">${fmtN(x.rv[p.k]||0)}<small>views laporan</small></div></div>`});
@@ -715,6 +741,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
     if(c.last_error)warn.push(n+' gagal diperbarui. '+(ROLE==='admin'?'Buka Atur lalu ketuk Perbarui.':'Kabari admin.'));
     else if(c.token_expires_at&&new Date(c.token_expires_at)-now<7*D)warn.push(n+' sambungannya habis '+new Date(c.token_expires_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+'. '+(ROLE==='admin'?'Sambungkan ulang di Atur.':'Kabari admin.'));
     else if(c.last_synced_at&&now-new Date(c.last_synced_at)>(c.platform==='x'?30:6)*36e5)warn.push(n+' belum diperbarui lebih dari '+(c.platform==='x'?30:6)+' jam.')});
+  G.filter(x=>x.conns.length&&x.idle!=null&&x.idle>=IDLE).forEach(x=>warn.push(x.name+' sudah '+x.idle+' hari tidak posting.'));
   if(SOC.err)warn.unshift('Data akun gagal dimuat: '+SOC.err);
   h+=warn.length?`<div style="display:grid;gap:8px;margin-bottom:14px">${warn.map(w=>`<div class="alert warn">⚠️ <span>${esc(w)}</span></div>`).join('')}</div>`:(SOC.conns.length?`<div class="alert good" style="margin-bottom:14px">✅ <span>Semua ${SOC.conns.length} sambungan lancar.</span></div>`:'');
   // naik turun
@@ -795,8 +822,8 @@ function demoCall(action){const D=window.__DEMO||(window.__DEMO=mkDemo());if(act
 function mkDemo(){const conns=[['c1','instagram','indonesiadaripinggir','Indonesia dari Pinggir'],['c2','facebook','indonesiadaripinggir','Indonesia dari Pinggir'],['c3','threads','indonesiadaripinggir','Indonesia dari Pinggir'],['c4','instagram','kenapakitabersuara','Kenapa Kita Bersuara'],['c5','threads','kenapakitabersuara','Kenapa Kita Bersuara'],['c6','instagram','kitorangpeduli','Kitorang Peduli'],['c7','tiktok','indonesiadaripinggir','Indonesia dari Pinggir'],['c8','tiktok','kitorangpeduli','Kitorang Peduli'],['c9','youtube','indonesiadaripinggir','Indonesia dari Pinggir'],['c10','x','kenapakitabersuara','Kenapa Kita Bersuara']].map(([id,platform,username,name])=>({id,platform,username,name,last_synced_at:new Date(Date.now()-18*6e4).toISOString()}));
   CA.c1=CA.c2=CA.c3='Indonesiadaripinggir';CA.c4=CA.c5=CA.c10='Kenapakitabersuara';CA.c6=CA.c8='Kitorangpeduli';CA.c7=CA.c9='Indonesiadaripinggir';
   const F={c1:[1252,1284],c2:[2027,2045],c3:[631,640],c4:[870,902],c5:[410,415],c6:[655,648],c7:[3120,3390],c8:[980,1012],c9:[412,437],c10:[288,291]},V={c1:4210,c2:3630,c3:420,c4:2380,c5:190,c6:1460,c7:15800,c8:2210,c9:3040,c10:870};const daily=[];
-  Object.keys(F).forEach(id=>{daily.push({conn_id:id,day:new Date(Date.now()-8*864e5).toISOString().slice(0,10),followers:F[id][0],metrics:{}});daily.push({conn_id:id,day:new Date().toISOString().slice(0,10),followers:F[id][1],metrics:{views:V[id]}})});
-  const P2=[['c1','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.instagram.com/reel/DgkMx2bJVGI/',{views:1384,likes:112,comments:9,shares:14,saved:6}],['c1','Tantangan Bersama Mengembangkan Potensi Lokal Papua',3,'https://www.instagram.com/reel/DgplAMbJ8J_/',{views:640,likes:41,comments:2,shares:5,saved:3}],['c2','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.facebook.com/reel/1',{views:3300,likes:78,comments:5,shares:3}],['c3','Satu nyawa terlalu banyak. Saring dulu sebelum sharing.',2,'https://www.threads.net/@indonesiadaripinggir/post/A1',{views:193,likes:12,replies:3,reposts:2,shares:0}],['c4','Menteri HAM Desak TNI dan OPM Tak Sasar Warga Sipil',1,'https://www.instagram.com/reel/DgwVeePz3Eg/',{views:155,likes:5,comments:2,shares:0,saved:1}],['c6','Satu Nyawa Terlalu Banyak, Stop Berita Hoax',4,'https://www.instagram.com/reel/DgkTJw0TMYL/',{views:810,likes:52,comments:4,shares:7,saved:2}],['c7','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.tiktok.com/@indonesiadaripinggir/video/7400000000000000001',{views:9620,likes:640,comments:41,shares:88}],['c9','Satu Nyawa Terlalu Banyak #shorts',2,'https://youtube.com/shorts/AbCdEfGhIjK',{views:1870,likes:96,comments:7}],['c10','Menteri HAM desak TNI dan OPM tak sasar warga sipil.',1,'https://x.com/kenapakitabersuara/status/1860000000000000001',{views:640,likes:18,replies:4,reposts:6,saved:2}]];
+  Object.keys(F).forEach((id,q)=>{const a=F[id][0]-Math.round((F[id][1]-F[id][0])*2.5),b=F[id][1];for(let i=30;i>=0;i--){const t=(30-i)/30;daily.push({conn_id:id,day:new Date(Date.now()-i*864e5).toISOString().slice(0,10),followers:i===8?F[id][0]:i===0?b:Math.round(a+(b-a)*t+Math.sin(i*1.7+q)*Math.abs(b-a)*.06),metrics:i?{}:{views:V[id]}})}});
+  const P2=[['c1','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.instagram.com/reel/DgkMx2bJVGI/',{views:1384,likes:112,comments:9,shares:14,saved:6}],['c1','Tantangan Bersama Mengembangkan Potensi Lokal Papua',3,'https://www.instagram.com/reel/DgplAMbJ8J_/',{views:640,likes:41,comments:2,shares:5,saved:3}],['c2','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.facebook.com/reel/1',{views:3300,likes:78,comments:5,shares:3}],['c3','Satu nyawa terlalu banyak. Saring dulu sebelum sharing.',2,'https://www.threads.net/@indonesiadaripinggir/post/A1',{views:193,likes:12,replies:3,reposts:2,shares:0}],['c4','Menteri HAM Desak TNI dan OPM Tak Sasar Warga Sipil',1,'https://www.instagram.com/reel/DgwVeePz3Eg/',{views:155,likes:5,comments:2,shares:0,saved:1}],['c6','Satu Nyawa Terlalu Banyak, Stop Berita Hoax',6,'https://www.instagram.com/reel/DgkTJw0TMYL/',{views:810,likes:52,comments:4,shares:7,saved:2}],['c7','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.tiktok.com/@indonesiadaripinggir/video/7400000000000000001',{views:9620,likes:640,comments:41,shares:88}],['c9','Satu Nyawa Terlalu Banyak #shorts',2,'https://youtube.com/shorts/AbCdEfGhIjK',{views:1870,likes:96,comments:7}],['c10','Menteri HAM desak TNI dan OPM tak sasar warga sipil.',1,'https://x.com/kenapakitabersuara/status/1860000000000000001',{views:640,likes:18,replies:4,reposts:6,saved:2}]];
   const posts=P2.map(([conn_id,caption,d,permalink,metrics],j)=>({conn_id,ext_id:'p'+j,caption,posted_at:new Date(Date.now()-d*864e5).toISOString(),permalink,thumb:'',metrics}));return{conns,daily,posts}}
 
 window._parse=parseReport;window._text=buildText;
