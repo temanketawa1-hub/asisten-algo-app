@@ -215,6 +215,12 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   $('#hnew').onclick=()=>{showTab('lap');$('#bnew').click()}}
 
 /* ---------- Atur ---------- */
+function openAdd(){const md=$('#pick');md.hidden=false;
+  md.innerHTML=`<div class="sheet"><h3>Tambah akun<button class="ghost x" id="pkx" aria-label="Tutup">${ic('x')}</button></h3><p class="hint" style="margin:0">Pilih platform, lalu login ke akun yang mau disambung.</p>
+    <div class="addp6">${PLATS.map(p=>{const ok=SOC.cfg[p]||DEMO,n=SOC.conns.filter(c=>c.platform===p).length;return `<button data-conn="${p}" class="${ok?'':'off'}" style="--pc:${pOf(PMAP[p]).c}">${logoS(PMAP[p],30)}<b>${p==='facebook'?'Facebook':PNAME[p]}</b><small>${ok?(n?n+' tersambung':'belum ada'):'segera'}</small></button>`}).join('')}</div>
+    <div class="tips"><b>Tips</b><span>• Yang kebuka akun lama lagi? Keluar dulu dari akun itu di browser HP, lalu coba lagi.</span><span>• Muncul daftar akun dari Facebook? Centang semua akun yang mau disambung.</span><span>• Mau nambah banyak akun? Ulangi satu per satu.</span></div></div>`;
+  const close=()=>{md.hidden=true;md.innerHTML=''};$('#pkx').onclick=close;md.onclick=e=>{if(e.target===md)close()};
+  md.querySelectorAll('[data-conn]').forEach(b=>b.onclick=async()=>{if(DEMO)return toast('Mode contoh: tidak menyambung beneran.');if(b.classList.contains('off'))return toast(PNAME[b.dataset.conn]+' belum diaktifkan.');b.disabled=true;try{const j=await call('start',{platform:b.dataset.conn});location.href=j.url}catch(e){b.disabled=false;toast(String(e.message||e))}})}
 function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE==='admin'||DEMO;
   h+=`<div class="acc"><div class="n">Akun</div>`;
   if(DEMO)h+=`<p class="hint" style="margin:0">Mode contoh. Buka tanpa <b>?demo=1</b> untuk masuk dengan akun asli.</p>`;
@@ -223,8 +229,8 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE
   h+=`</div>`;
   if(ROLE==='admin')h+=`<div class="acc"><div class="n">Anggota tim</div><p class="hint" style="margin:0">Orang yang emailnya ada di sini bisa masuk sebagai <b>user</b>: lihat Ruang Akun dan angka akun, bikin dan ubah laporan. Sambung atau putus akun tetap cuma admin.</p>
     <form id="tmf" class="row" style="display:flex;gap:8px"><input type="email" id="tme" required placeholder="email@user.com" style="flex:1"><button class="pri">Tambah</button></form><div id="tml" style="display:grid;gap:6px"><div class="hint" style="margin:0">Memuat…</div></div></div>`;
-  h+=`<div class="acc"><div class="n">Akun medsos</div><p class="hint" style="margin:0">${ADM?'Ketuk platform, lalu login ke akunnya. Angka diperbarui otomatis tiap jam.':'Angka diperbarui otomatis tiap jam. Sambungan diatur admin.'}</p>`+
-    (ADM?`<div class="addp6">${PLATS.map(p=>{const ok=SOC.cfg[p]||DEMO,n=SOC.conns.filter(c=>c.platform===p).length;return `<button data-conn="${p}" class="${ok?'':'off'}" style="--pc:${pOf(PMAP[p]).c}">${logoS(PMAP[p],28)}<b>${p==='facebook'?'Facebook':PNAME[p]}</b><small>${ok?(n?n+' akun':'+ sambungkan'):'segera'}</small></button>`}).join('')}</div>`:'');
+  h+=`<div class="acc"><div class="n">Akun medsos${SOC.conns.length?` <span class="cnt">${SOC.conns.length}</span>`:''}</div><p class="hint" style="margin:0">Angka diperbarui otomatis tiap jam.${ADM?'':' Sambungan diatur admin.'}</p>`+
+    (ADM?`<button class="pri addbig" id="baddacc">${ic('plus')} Tambah akun</button>`:'');
   if(SOC.err)h+=`<div class="ai err">${esc(SOC.err)}</div>`;
   const connRow=c=>{const k=PMAP[c.platform],s=lastStat(c.id);
     const sub=c.last_error?`<small class="err">⚠️ Perlu dicek</small>`:`<small>${fmtN(s.fol)} ${c.platform==='youtube'?'subscriber':'followers'}</small>`;
@@ -238,7 +244,7 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE
   h+=`</div>`;
   el.innerHTML=h;if(sb&&user)setSync(busy||tm?'busy':'ok');
   const lo=$('#blogout');if(lo)lo.onclick=async()=>{if(tm){clearTimeout(tm);await flush()}await sb.auth.signOut();location.reload()};
-  el.querySelectorAll('[data-conn]').forEach(b=>b.onclick=async()=>{if(DEMO)return toast('Mode contoh: tidak menyambung beneran.');if(b.classList.contains('off'))return toast(PNAME[b.dataset.conn]+' belum disiapkan. Bilang ke Claude kalau mau diaktifkan.');b.disabled=true;try{const j=await call('start',{platform:b.dataset.conn});location.href=j.url}catch(e){b.disabled=false;toast(String(e.message||e))}});
+  const ba=$('#baddacc');if(ba)ba.onclick=openAdd;
   el.querySelectorAll('[data-ca]').forEach(i=>i.onchange=()=>{CA[i.dataset.ca]=i.value.trim();save();toast('Disimpan.')});
   el.querySelectorAll('[data-sync]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Memperbarui…';try{await call('sync',{id:b.dataset.sync});await socLoad();toast('Angka sudah diperbarui.')}catch(e){toast(String(e.message||e))}renderSet()});
   el.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Yakin putuskan?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Putuskan'},3000);return}try{await call('disconnect',{id:b.dataset.dis});await socLoad()}catch(e){toast(String(e.message||e))}});
