@@ -149,6 +149,7 @@ async function getJSON(url, opts) {
 }
 const form = (o) => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: qs(o) });
 const plusDays = (s) => new Date(Date.now() + (Number(s) || 0) * 1000).toISOString();
+const plusSec = (s) => s ? new Date(Date.now() + Number(s) * 1000).toISOString() : null;
 const num = (v) => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
 
 /* ---------- tukar kode -> token jangka panjang -> profil ---------- */
@@ -202,11 +203,80 @@ async function finishInstagramUnified(code, redirect, uid) {
   }
   return ids.length;
 }
-const FINISH = { instagram: (c, r, u) => IG_UNIFIED() ? finishInstagramUnified(c, r, u) : finishInstagram(c, r, u), facebook: finishFacebook, threads: finishThreads };
+/* ---------- TikTok (Login Kit + Display API) ---------- */
+const TT = 'https://open.tiktokapis.com/v2';
+async function ttJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  const e = j.error && j.error.code && j.error.code !== 'ok' ? (j.error.message || j.error.code) : (j.error_description || (typeof j.error === 'string' ? j.error : ''));
+  if (!r.ok || e) throw new Error('TikTok: ' + (e || 'HTTP ' + r.status));
+  return j;
+}
+const ttToken = (o) => ttJSON(TT + '/oauth/token/', form(Object.assign({ client_key: env('TIKTOK_CLIENT_KEY'), client_secret: env('TIKTOK_CLIENT_SECRET') }, o)));
+const TT_USER_FIELDS = 'open_id,avatar_url,display_name,username,follower_count,likes_count,video_count';
+async function finishTiktok(code, redirect, uid) {
+  const t = await ttToken({ code, grant_type: 'authorization_code', redirect_uri: redirect });
+  const me = ((await ttJSON(TT + '/user/info/?' + qs({ fields: TT_USER_FIELDS }), { headers: { Authorization: 'Bearer ' + t.access_token } })).data || {}).user || {};
+  await saveConnection({ owner_id: uid, platform: 'tiktok', ext_id: String(t.open_id || me.open_id), username: me.username || '', name: me.display_name || me.username || '', avatar_url: me.avatar_url || null, access_token: t.access_token, refresh_token: t.refresh_token || null, token_expires_at: plusSec(t.expires_in), refresh_expires_at: plusSec(t.refresh_expires_in), token_refreshed_at: new Date().toISOString() });
+  return 1;
+}
+
+/* ---------- X (OAuth 2.0 + PKCE). Bayar per data yang dibaca, jadi ditarik jarang. ---------- */
+const XAPI = 'https://api.x.com/2';
+const xBasic = () => ({ Authorization: 'Basic ' + Buffer.from(env('X_CLIENT_ID') + ':' + env('X_CLIENT_SECRET')).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' });
+async function xJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || (j.errors && !j.data)) {
+    const e = j.detail || j.error_description || j.title || (j.errors && j.errors[0] && (j.errors[0].detail || j.errors[0].message)) || j.error || ('HTTP ' + r.status);
+    throw new Error('X: ' + (r.status === 402 ? 'kredit X API habis, isi ulang di console.x.com' : e));
+  }
+  return j;
+}
+const xToken = (o) => xJSON(XAPI + '/oauth2/token', { method: 'POST', headers: xBasic(), body: qs(Object.assign({ client_id: env('X_CLIENT_ID') }, o)) });
+async function finishX(code, redirect, uid, state) {
+  const t = await xToken({ code, grant_type: 'authorization_code', redirect_uri: redirect, code_verifier: pkceVerifier(state) });
+  const me = (await xJSON(XAPI + '/users/me?' + qs({ 'user.fields': 'profile_image_url,public_metrics' }), { headers: { Authorization: 'Bearer ' + t.access_token } })).data || {};
+  await saveConnection({ owner_id: uid, platform: 'x', ext_id: String(me.id), username: me.username || '', name: me.name || me.username || '', avatar_url: me.profile_image_url || null, access_token: t.access_token, refresh_token: t.refresh_token || null, token_expires_at: plusSec(t.expires_in), token_refreshed_at: new Date().toISOString() });
+  return 1;
+}
+
+/* ---------- YouTube (Google OAuth, Data API v3 + Analytics API) ---------- */
+const YT = 'https://www.googleapis.com/youtube/v3';
+const gToken = (o) => getJSON('https://oauth2.googleapis.com/token', form(Object.assign({ client_id: env('GOOGLE_CLIENT_ID'), client_secret: env('GOOGLE_CLIENT_SECRET') }, o)));
+const ytGet = (path, token) => getJSON(YT + path, { headers: { Authorization: 'Bearer ' + token } });
+async function finishYoutube(code, redirect, uid) {
+  const t = await gToken({ code, grant_type: 'authorization_code', redirect_uri: redirect });
+  const ch = ((await ytGet('/channels?' + qs({ part: 'snippet', mine: 'true' }), t.access_token)).items || [])[0];
+  if (!ch) throw new Error('Akun Google ini belum punya channel YouTube. Pilih akun/channel yang benar saat login.');
+  await saveConnection({ owner_id: uid, platform: 'youtube', ext_id: String(ch.id), username: (ch.snippet.customUrl || '').replace(/^@/, ''), name: ch.snippet.title || '', avatar_url: ch.snippet.thumbnails && ch.snippet.thumbnails.default ? ch.snippet.thumbnails.default.url : null, access_token: t.access_token, refresh_token: t.refresh_token || null, token_expires_at: plusSec(t.expires_in), token_refreshed_at: new Date().toISOString() });
+  return 1;
+}
+
+const FINISH = { instagram: (c, r, u) => IG_UNIFIED() ? finishInstagramUnified(c, r, u) : finishInstagram(c, r, u), facebook: finishFacebook, threads: finishThreads, tiktok: finishTiktok, x: finishX, youtube: finishYoutube };
 
 /* ---------- token ---------- */
 const igLegacy = (c) => c.platform === 'instagram' && String(c.access_token).startsWith('IG');
+// TikTok, X, YouTube: token akses pendek (2-24 jam), diperbarui pakai refresh_token sebelum habis.
+const REFRESH = {
+  tiktok: (c) => ttToken({ grant_type: 'refresh_token', refresh_token: c.refresh_token }),
+  x: (c) => xToken({ grant_type: 'refresh_token', refresh_token: c.refresh_token }),
+  youtube: (c) => gToken({ grant_type: 'refresh_token', refresh_token: c.refresh_token })
+};
 async function maybeRefresh(c) {
+  if (REFRESH[c.platform]) {
+    if (c.token_expires_at && new Date(c.token_expires_at).getTime() - Date.now() > 5 * 60 * 1000) return c.access_token;
+    if (!c.refresh_token) throw new Error('Sambungan habis. Sambungkan ulang akun ini di tab Atur.');
+    let t;
+    try { t = await REFRESH[c.platform](c); }
+    catch (e) { throw new Error('Sambungan habis, sambungkan ulang di tab Atur (' + String(e.message || e).slice(0, 120) + ')'); }
+    const upd = { access_token: t.access_token, token_expires_at: plusSec(t.expires_in), token_refreshed_at: new Date().toISOString() };
+    if (t.refresh_token) upd.refresh_token = t.refresh_token; // X & TikTok bisa memberi refresh_token baru
+    if (t.refresh_expires_in) upd.refresh_expires_at = plusSec(t.refresh_expires_in);
+    await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), upd);
+    Object.assign(c, upd);
+    return c.access_token;
+  }
   const age = Date.now() - new Date(c.token_refreshed_at || 0).getTime();
   if (age < 7 * DAY) return c.access_token;
   let j = null;
@@ -299,7 +369,75 @@ async function statsThreads(c, token) {
   return { followers, username: prof.username || c.username, avatar: prof.threads_profile_picture_url || '', metrics: acct, posts };
 }
 
-const STATS = { instagram: statsInstagram, facebook: statsFacebook, threads: statsThreads };
+// Jumlahkan angka postingan 28 hari terakhir (TikTok & X tidak punya statistik akun per periode).
+function sum28(posts, keys) {
+  const since = Date.now() - RANGE_DAYS * DAY, out = {};
+  posts.filter(p => p.posted_at && new Date(p.posted_at).getTime() >= since).forEach(p => keys.forEach(k => { if (p.metrics[k] != null) out[k] = (out[k] || 0) + Number(p.metrics[k]); }));
+  return out;
+}
+
+async function statsTiktok(c, token) {
+  const H = { Authorization: 'Bearer ' + token };
+  const me = ((await ttJSON(TT + '/user/info/?' + qs({ fields: TT_USER_FIELDS }), { headers: H })).data || {}).user || {};
+  const vl = await ttJSON(TT + '/video/list/?' + qs({ fields: 'id,title,video_description,create_time,cover_image_url,share_url,view_count,like_count,comment_count,share_count' }),
+    { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ max_count: 20 }) }).catch(() => ({ data: { videos: [] } }));
+  const posts = ((vl.data || {}).videos || []).map(v => {
+    const m = { views: num(v.view_count), likes: num(v.like_count), comments: num(v.comment_count), shares: num(v.share_count) };
+    m.total_interactions = (m.likes || 0) + (m.comments || 0) + (m.shares || 0);
+    return { ext_id: String(v.id), posted_at: v.create_time ? new Date(v.create_time * 1000).toISOString() : null, kind: 'VIDEO', caption: String(v.title || v.video_description || '').slice(0, 500), permalink: v.share_url || '', thumb: v.cover_image_url || '', metrics: m };
+  });
+  const acct = sum28(posts, ['views', 'likes', 'comments', 'shares', 'total_interactions']);
+  return { followers: num(me.follower_count), username: me.username || c.username, avatar: me.avatar_url || '', metrics: Object.assign({ posts_total: num(me.video_count), likes_total: num(me.likes_count) }, acct), posts };
+}
+
+async function statsX(c, token) {
+  const H = { headers: { Authorization: 'Bearer ' + token } };
+  const me = (await xJSON(XAPI + '/users/me?' + qs({ 'user.fields': 'profile_image_url,public_metrics,username' }), H)).data || {};
+  const pm = me.public_metrics || {};
+  const tl = await xJSON(XAPI + '/users/' + c.ext_id + '/tweets?' + qs({ max_results: '20', exclude: 'retweets,replies', 'tweet.fields': 'created_at,public_metrics,attachments', expansions: 'attachments.media_keys', 'media.fields': 'preview_image_url,url,type' }), H).catch(() => ({ data: [] }));
+  const media = {}; ((tl.includes || {}).media || []).forEach(m => { media[m.media_key] = m.preview_image_url || m.url || ''; });
+  const posts = (tl.data || []).map(t => {
+    const q = t.public_metrics || {};
+    const m = { views: num(q.impression_count), likes: num(q.like_count), replies: num(q.reply_count), reposts: num(q.retweet_count), quotes: num(q.quote_count), saved: num(q.bookmark_count) };
+    m.total_interactions = (m.likes || 0) + (m.replies || 0) + (m.reposts || 0) + (m.quotes || 0);
+    const k = t.attachments && t.attachments.media_keys ? t.attachments.media_keys[0] : null;
+    return { ext_id: String(t.id), posted_at: t.created_at || null, kind: k ? 'MEDIA' : 'TEXT', caption: String(t.text || '').slice(0, 500), permalink: 'https://x.com/' + (me.username || c.username) + '/status/' + t.id, thumb: k ? media[k] || '' : '', metrics: m };
+  });
+  const acct = sum28(posts, ['views', 'likes', 'replies', 'reposts', 'quotes', 'total_interactions']);
+  return { followers: num(pm.followers_count), username: me.username || c.username, avatar: me.profile_image_url || '', metrics: Object.assign({ posts_total: num(pm.tweet_count) }, acct), posts };
+}
+
+const isoDur = (d) => { const m = String(d || '').match(/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/) || []; return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0); };
+async function statsYoutube(c, token) {
+  const ch = ((await ytGet('/channels?' + qs({ part: 'snippet,statistics,contentDetails', id: c.ext_id }), token)).items || [])[0];
+  if (!ch) throw new Error('Channel YouTube tidak ditemukan');
+  const st = ch.statistics || {};
+  const up = ch.contentDetails && ch.contentDetails.relatedPlaylists ? ch.contentDetails.relatedPlaylists.uploads : '';
+  const pl = up ? await ytGet('/playlistItems?' + qs({ part: 'contentDetails', playlistId: up, maxResults: '20' }), token).catch(() => ({ items: [] })) : { items: [] };
+  const ids = (pl.items || []).map(i => i.contentDetails.videoId).filter(Boolean);
+  const vids = ids.length ? (await ytGet('/videos?' + qs({ part: 'snippet,statistics,contentDetails', id: ids.join(',') }), token)).items || [] : [];
+  const posts = vids.map(v => {
+    const s = v.statistics || {}, sec = isoDur(v.contentDetails && v.contentDetails.duration);
+    const m = { views: num(s.viewCount), likes: num(s.likeCount), comments: num(s.commentCount) };
+    m.total_interactions = (m.likes || 0) + (m.comments || 0);
+    const short = sec > 0 && sec <= 180;
+    const th = v.snippet.thumbnails || {};
+    return { ext_id: String(v.id), posted_at: v.snippet.publishedAt || null, kind: short ? 'SHORT' : 'VIDEO', caption: String(v.snippet.title || '').slice(0, 500), permalink: short ? 'https://youtube.com/shorts/' + v.id : 'https://youtu.be/' + v.id, thumb: (th.medium || th.default || {}).url || '', metrics: m };
+  });
+  // 28 hari dari YouTube Analytics (kalau izin analytics diberikan); kalau gagal, jumlahkan dari video.
+  let acct = null;
+  try {
+    const end = isoDay(Date.now() - DAY), start = isoDay(Date.now() - RANGE_DAYS * DAY);
+    const r = await getJSON('https://youtubeanalytics.googleapis.com/v2/reports?' + qs({ ids: 'channel==MINE', startDate: start, endDate: end, metrics: 'views,likes,comments,shares,subscribersGained' }), { headers: { Authorization: 'Bearer ' + token } });
+    const row = (r.rows || [])[0];
+    if (row) { acct = { views: row[0], likes: row[1], comments: row[2], shares: row[3], subscribers_gained: row[4] }; acct.total_interactions = row[1] + row[2] + row[3]; }
+  } catch (e) { /* opsional */ }
+  if (!acct) acct = sum28(posts, ['views', 'likes', 'comments', 'total_interactions']);
+  const th = ch.snippet.thumbnails || {};
+  return { followers: st.hiddenSubscriberCount ? null : num(st.subscriberCount), username: (ch.snippet.customUrl || '').replace(/^@/, '') || c.username, avatar: (th.default || {}).url || '', metrics: Object.assign({ posts_total: num(st.videoCount), views_total: num(st.viewCount) }, acct), posts };
+}
+
+const STATS = { instagram: statsInstagram, facebook: statsFacebook, threads: statsThreads, tiktok: statsTiktok, x: statsX, youtube: statsYoutube };
 async function syncConnection(c) {
   const token = await maybeRefresh(c);
   const s = await STATS[c.platform](c, token);
@@ -325,7 +463,7 @@ export default async function handler(req, res) {
       if (!st) return back({ social_err: 'Sesi sambung kedaluwarsa. Coba sambungkan lagi.' });
       if (q.error) return back({ social_err: 'Dibatalkan: ' + (q.error_description || q.error_reason || q.error) });
       const code = String(q.code).replace(/#_$/, '');
-      const n = await FINISH[st.p](code, redirectUri(req), st.uid);
+      const n = await FINISH[st.p](code, redirectUri(req), st.uid, String(q.state));
       return back({ social_ok: st.p, n: String(n) });
     }
 
@@ -336,7 +474,10 @@ export default async function handler(req, res) {
     if (body.action === 'pump') {
       const t0 = Date.now();
       let synced = 0;
-      const stale = await rest('social_connections?select=*&or=(last_synced_at.is.null,last_synced_at.lt.' + encodeURIComponent(new Date(Date.now() - 55 * 60 * 1000).toISOString()) + ')&order=last_synced_at.asc.nullsfirst&limit=4', { method: 'GET' }) || [];
+      // Biasa: tiap ~1 jam. X: tiap X_SYNC_HOURS jam (default 24) karena X API bayar per data.
+      const ago = (h) => encodeURIComponent(new Date(Date.now() - h * 3600 * 1000 + 5 * 60 * 1000).toISOString());
+      const xh = SYNC_HOURS().x;
+      const stale = await rest('social_connections?select=*&or=(last_synced_at.is.null,and(platform.neq.x,last_synced_at.lt.' + ago(1) + '),and(platform.eq.x,last_synced_at.lt.' + ago(xh) + '))&order=last_synced_at.asc.nullsfirst&limit=4', { method: 'GET' }) || [];
       for (const c of stale) {
         if (Date.now() - t0 > 40000) break;
         try { await syncConnection(c); synced++; }

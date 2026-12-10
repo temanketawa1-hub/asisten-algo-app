@@ -31,7 +31,7 @@ setblk=setblk.replace('<details class="imp" id="set">','<details class="imp" id=
 a=s.index('</aside>\n</div>')+len('</aside>\n</div>')
 s=s[:a]+'\n</section>\n<section id="vAkun" class="view" hidden></section>\n<section id="vSet" class="view" hidden><div class="wrap1"><div id="setdyn"></div>'+setblk+'<p class="ver">Asisten Algo v1 · data tersimpan di akun ALGO kamu</p></div></section>\n<div class="modal" id="pick" hidden></div><div class="toast" id="toast" hidden></div>'+s[a:]
 # Meta button in platform rows
-rep('''<button class="ghost shot" data-a="shot"''','''${['ig','fb','th'].includes(p.k)?`<button class="ghost meta" data-a="meta" data-p="${p.k}">${LOGO[p.k].replace('class="logo"','class="logo" style="width:16px;height:16px"')} Meta</button>`:''}<button class="ghost shot" data-a="shot"''')
+rep('''<button class="ghost shot" data-a="shot"''','''<button class="ghost meta" data-a="meta" data-p="${p.k}">${LOGO[p.k].replace('class="logo"','class="logo" style="width:16px;height:16px"')} Ambil</button><button class="ghost shot" data-a="shot"''')
 # hapus laporan: no artifact db
 rep("if(db&&loaded)db.doc('laporan/'+gone.id).delete().catch(()=>{});","")
 rep("delete b.dataset.sure;b.textContent='Hapus laporan';","delete b.dataset.sure;b.innerHTML=b.dataset.o;$('#menu').hidden=true;")

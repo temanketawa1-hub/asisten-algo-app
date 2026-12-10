@@ -8,7 +8,10 @@ export default async function handler(req, res) {
     appBaseUrl: Boolean(process.env.APP_BASE_URL),
     instagramApp: Boolean((process.env.INSTAGRAM_CONFIG_ID && process.env.META_APP_ID && process.env.META_APP_SECRET) || (process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET)),
     facebookApp: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
-    threadsApp: Boolean(process.env.THREADS_APP_ID && process.env.THREADS_APP_SECRET)
+    threadsApp: Boolean(process.env.THREADS_APP_ID && process.env.THREADS_APP_SECRET),
+    tiktokApp: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
+    xApp: Boolean(process.env.X_CLIENT_ID && process.env.X_CLIENT_SECRET),
+    youtubeApp: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
   };
   // Aplikasi sekarang cukup butuh URL + anon key. Service-role key baru dipakai nanti untuk OAuth/sinkron server.
   const ready = configured.supabaseUrl && configured.supabaseAnonKey;

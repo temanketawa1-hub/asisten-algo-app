@@ -23,7 +23,10 @@ export default function handler(req, res) {
   if (cfg.supabaseUrl) cfg.social = {
     instagram: core && !!((process.env.INSTAGRAM_CONFIG_ID && process.env.META_APP_ID && process.env.META_APP_SECRET) || (process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET)),
     facebook: core && !!(process.env.META_APP_ID && process.env.META_APP_SECRET),
-    threads: core && !!(process.env.THREADS_APP_ID && process.env.THREADS_APP_SECRET)
+    threads: core && !!(process.env.THREADS_APP_ID && process.env.THREADS_APP_SECRET),
+    tiktok: core && !!(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
+    x: core && !!(process.env.X_CLIENT_ID && process.env.X_CLIENT_SECRET),
+    youtube: core && !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
   };
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');

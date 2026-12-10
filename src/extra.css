@@ -91,3 +91,8 @@ button.acc{text-align:left;font-weight:400;width:100%;justify-content:stretch}
 .lastrep{display:flex;gap:10px;align-items:center}.lastrep .t{flex:1;min-width:0}.lastrep .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lastrep .t small{color:var(--mute);font-size:12px}
 .mv i{font-style:normal;font-size:12px;font-weight:800}.mv b{overflow-wrap:anywhere}
+.addp6{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.addp6 button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;min-height:96px;background:#fffaf0;color:var(--ink);border:1.5px solid var(--line);border-top:4px solid var(--pc);border-radius:16px;font-size:13px}
+.addp6 button b{font-size:13px;line-height:1.1}.addp6 button small{font-size:11px;font-weight:600;color:var(--mute);line-height:1.2}
+.addp6 button.off{opacity:.55;border-top-color:#cbbf9f}
+.cgh{display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;margin-top:6px;color:var(--ink)}.cgh span{margin-left:auto;font-weight:600;color:var(--mute)}
