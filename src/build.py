@@ -14,12 +14,14 @@ ICO=lambda p:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+p+'</svg>'
 DOC=ICO('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>')
 USERS=ICO('<circle cx="9" cy="8" r="4"/><path d="M1 21c0-4 4-6 8-6s8 2 8 6"/><path d="M17 4a4 4 0 0 1 0 8M23 21c0-3-2-5-5-5.6"/>')
 GEAR=ICO('<circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>')
+HOME=ICO('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>')
 PLUS=ICO('<path d="M12 5v14M5 12h14"/>');DOTS=ICO('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>')
 PEN=ICO('<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>');COPY=ICO('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>');TRASH=ICO('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>')
 a=s.index('<div class="top">');b=s.index('<div class="wrap">')
-s=s[:a]+f'''<div class="tabs" role="tablist"><button data-tab="lap" class="on">{DOC} Laporan</button><button data-tab="akun">{USERS} Ruang Akun</button><button data-tab="set">{GEAR} Atur</button></div>
+s=s[:a]+f'''<div class="tabs" role="tablist"><button data-tab="home" class="on">{HOME} Beranda</button><button data-tab="lap">{DOC} Laporan</button><button data-tab="akun">{USERS} Ruang Akun</button><button data-tab="set">{GEAR} Atur</button></div>
 <section id="vLogin" class="view" hidden></section>
-<section id="vLap" class="view">
+<section id="vHome" class="view"></section>
+<section id="vLap" class="view" hidden>
 <div class="selrow"><select id="rsel" aria-label="Pilih laporan"></select><button id="bnew" class="ib" aria-label="Laporan baru">{PLUS}</button><button id="bmenu" class="ib dark" aria-label="Menu laporan">{DOTS}</button>
 <div class="menu" id="menu" hidden><button id="bren">{PEN} Ganti nama laporan</button><button id="bdup">{COPY} Duplikat laporan</button><hr><button id="bdel" class="red">{TRASH} Hapus laporan</button></div></div>
 '''+s[b:]
