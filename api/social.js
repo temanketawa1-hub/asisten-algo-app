@@ -464,6 +464,11 @@ export default async function handler(req, res) {
       if (q.error) return back({ social_err: 'Dibatalkan: ' + (q.error_description || q.error_reason || q.error) });
       const code = String(q.code).replace(/#_$/, '');
       const n = await FINISH[st.p](code, redirectUri(req), st.uid, String(q.state));
+      // Langsung tarik angka pertama untuk sambungan baru (maks ~15 detik), sisanya diambil jadwal otomatis.
+      try {
+        const fresh = await rest('social_connections?select=*&owner_id=eq.' + encodeURIComponent(st.uid) + '&platform=eq.' + encodeURIComponent(st.p) + '&last_synced_at=is.null&limit=5', { method: 'GET' }) || [];
+        await Promise.race([pool(fresh, 3, async (c) => { try { await syncConnection(c); } catch (e) { await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), { last_error: String(e.message || e).slice(0, 200) }).catch(() => {}); } }), sleep(15000)]);
+      } catch (e) { /* jadwal otomatis yang lanjutkan */ }
       return back({ social_ok: st.p, n: String(n) });
     }
 
