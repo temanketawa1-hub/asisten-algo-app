@@ -17,3 +17,7 @@ create table if not exists public.team_reports (
 );
 alter table public.team_reports enable row level security;
 -- Tanpa policy: hanya server (service role) lewat /api/social yang boleh baca/tulis.
+
+grant all on public.team_members to service_role;
+grant all on public.team_reports to service_role;
+notify pgrst, 'reload schema';

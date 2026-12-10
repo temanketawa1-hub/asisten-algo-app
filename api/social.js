@@ -101,7 +101,7 @@ const lc = (e) => String(e || '').trim().toLowerCase();
 async function teamOf(user) {
   let rows;
   try { rows = await rest('team_members?select=email,role,user_id', { method: 'GET' }) || []; }
-  catch (e) { throw new Error('Tabel tim belum dibuat. Jalankan supabase/upgrade_v6.sql di Supabase.'); }
+  catch (e) { throw new Error('Tabel tim belum siap (' + String(e.message || e).slice(0, 160) + ')'); }
   let admin = rows.find(r => r.role === 'admin');
   if (!admin) {
     const own = await rest('social_connections?select=owner_id&order=created_at.asc&limit=1', { method: 'GET' }) || [];
