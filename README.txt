@@ -117,3 +117,5 @@ KALAU ADA MASALAH
 KEAMANAN
 - Publishable/anon key memang boleh ada di browser; yang menjaga data adalah RLS di schema.sql.
 - Service-role key, OAuth client secret, dan token sosial media hanya untuk server. Jangan taruh di index.html atau repo publik.
+
+Deploy otomatis lewat Vercel (Connect Git) sejak 2026-12-11.
