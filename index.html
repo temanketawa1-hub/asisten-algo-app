@@ -227,6 +227,12 @@ button.acc{text-align:left;font-weight:400;width:100%;justify-content:stretch}
 .ins .dn,.st3 b.dn,.ins b.dn{color:#b42d2d}.st3 b.up,.ins b.up{color:#1f7a4d}
 .spark{display:block;margin:4px 0}.sph{display:flex;align-items:baseline;gap:10px}.sph b{font-size:22px}.sph span{font-size:13px;font-weight:700;color:var(--mute)}
 .sph .up{color:#1f7a4d}.sph .dn{color:#b42d2d}.spx{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
+.conn2{background:#fbf6ea;border:1.5px solid var(--line);border-left:5px solid var(--pc);border-radius:14px}
+.conn2 .top{display:flex;align-items:center;gap:10px;padding:9px 12px;list-style:none;cursor:pointer}.conn2 .top::-webkit-details-marker{display:none}
+.conn2 .u{flex:1;min-width:0;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.conn2 .u small{display:block;font-weight:600;font-size:12px;color:var(--mute)}.conn2 .u small.err{color:#b42d2d}
+.conn2 .tag{font-size:11.5px;font-weight:700;color:var(--ink);background:#efe4c8;border-radius:99px;padding:3px 9px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conn2 .chev{color:var(--mute);transition:transform .2s}.conn2[open] .chev{transform:rotate(90deg)}
+.conn2 .more{display:grid;gap:8px;padding:0 12px 12px}.conn2 .more input{padding:8px 12px;font-size:14px}.conn2 .row{display:flex;gap:8px}.conn2 .row button{flex:1;min-height:38px;font-size:13px}
 
 </style>
 </head>
@@ -768,17 +774,22 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE
   h+=`</div>`;
   if(ROLE==='admin')h+=`<div class="acc"><div class="n">Anggota tim</div><p class="hint" style="margin:0">Orang yang emailnya ada di sini bisa masuk sebagai <b>user</b>: lihat Ruang Akun dan angka akun, bikin dan ubah laporan. Sambung atau putus akun tetap cuma admin.</p>
     <form id="tmf" class="row" style="display:flex;gap:8px"><input type="email" id="tme" required placeholder="email@user.com" style="flex:1"><button class="pri">Tambah</button></form><div id="tml" style="display:grid;gap:6px"><div class="hint" style="margin:0">Memuat…</div></div></div>`;
-  h+=`<div class="acc"><div class="n">Sambungan akun</div><p class="hint" style="margin:0">Angka ditarik otomatis oleh server tiap jam (X sekali sehari, karena X bayar per data).${ADM?' Ketuk platform untuk menambah akun. Mau sambung banyak akun? Ulangi saja, login ke akun berikutnya tiap kali.':' Sambungan diatur oleh admin.'}</p>`+
-    (ADM?`<div class="addp6">${PLATS.map(p=>{const ok=SOC.cfg[p]||DEMO,n=SOC.conns.filter(c=>c.platform===p).length;return `<button data-conn="${p}" class="${ok?'':'off'}" style="--pc:${pOf(PMAP[p]).c}">${logoS(PMAP[p],28)}<b>${p==='facebook'?'Facebook':PNAME[p]}</b><small>${ok?(n?n+' akun, + tambah':'+ sambungkan'):'belum disiapkan'}</small></button>`}).join('')}</div>`:'');
+  h+=`<div class="acc"><div class="n">Akun medsos</div><p class="hint" style="margin:0">${ADM?'Ketuk platform, lalu login ke akunnya. Angka diperbarui otomatis tiap jam.':'Angka diperbarui otomatis tiap jam. Sambungan diatur admin.'}</p>`+
+    (ADM?`<div class="addp6">${PLATS.map(p=>{const ok=SOC.cfg[p]||DEMO,n=SOC.conns.filter(c=>c.platform===p).length;return `<button data-conn="${p}" class="${ok?'':'off'}" style="--pc:${pOf(PMAP[p]).c}">${logoS(PMAP[p],28)}<b>${p==='facebook'?'Facebook':PNAME[p]}</b><small>${ok?(n?n+' akun':'+ sambungkan'):'segera'}</small></button>`}).join('')}</div>`:'');
   if(SOC.err)h+=`<div class="ai err">${esc(SOC.err)}</div>`;
-  const connRow=c=>{const k=PMAP[c.platform],s=lastStat(c.id);return `<div class="conn" style="--pc:${pOf(k).c}">${logoS(k,30)}<div class="u">${esc(c.username?'@'+c.username:c.name)}<small class="${c.last_error?'err':''}">${c.last_error?'Gagal diperbarui: '+esc(c.last_error):(c.platform==='youtube'?'Subscriber ':'Followers ')+fmtN(s.fol)+' · diperbarui '+(c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum')}</small></div>
-      ${ADM?`<div class="row"><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan"><button data-sync="${esc(c.id)}">${ic('sync',16)} Perbarui</button><button class="ghost" data-dis="${esc(c.id)}">Putuskan</button></div>`:`<div class="hint" style="margin:0;grid-column:1/-1">Akun laporan: <b>${esc(akunOf(c))}</b></div>`}</div>`};
-  h+=`<div style="display:grid;gap:8px">`+(SOC.conns.length?PLATS.filter(p=>SOC.conns.some(c=>c.platform===p)).map(p=>{const cs=SOC.conns.filter(c=>c.platform===p);return `<div class="cgh">${logoS(PMAP[p],18)} ${PNAME[p]} <span>${cs.length} akun</span></div>`+cs.map(connRow).join('')}).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada sambungan.':'Masuk dulu untuk melihat sambungan.'}</div>`)+`</div>`;
-  if(ADM&&SOC.conns.length)h+=`<button id="bsyncall">${ic('sync')} Perbarui semua sekarang</button>`;
+  const connRow=c=>{const k=PMAP[c.platform],s=lastStat(c.id);
+    const sub=c.last_error?`<small class="err">⚠️ Perlu dicek</small>`:`<small>${fmtN(s.fol)} ${c.platform==='youtube'?'subscriber':'followers'}</small>`;
+    const top=`${logoS(k,26)}<div class="u">${esc(c.username?'@'+c.username:c.name)}${sub}</div>${nk(c.username||c.name)===nk(akunOf(c))?'':`<span class="tag">${esc(akunOf(c))}</span>`}`;
+    if(!ADM)return `<div class="conn2" style="--pc:${pOf(k).c}"><div class="top">${top}</div></div>`;
+    return `<details class="conn2" style="--pc:${pOf(k).c}"><summary class="top">${top}<span class="chev">›</span></summary><div class="more">
+      ${c.last_error?`<div class="ai err" style="margin:0">${esc(c.last_error)}</div>`:`<div class="hint" style="margin:0">Terakhir diperbarui ${c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum'}</div>`}
+      <label class="hint" style="margin:0">Masuk ke akun laporan</label><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan">
+      <div class="row"><button data-sync="${esc(c.id)}">${ic('sync',16)} Perbarui</button><button class="ghost" data-dis="${esc(c.id)}">Putuskan</button></div></div></details>`};
+  h+=`<div style="display:grid;gap:6px">`+(SOC.conns.length?PLATS.filter(p=>SOC.conns.some(c=>c.platform===p)).flatMap(p=>SOC.conns.filter(c=>c.platform===p)).map(connRow).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada akun tersambung.':'Masuk dulu untuk melihat akun.'}</div>`)+`</div>`;
   h+=`</div>`;
   el.innerHTML=h;if(sb&&user)setSync(busy||tm?'busy':'ok');
   const lo=$('#blogout');if(lo)lo.onclick=async()=>{if(tm){clearTimeout(tm);await flush()}await sb.auth.signOut();location.reload()};
-  el.querySelectorAll('[data-conn]').forEach(b=>b.onclick=async()=>{if(DEMO)return toast('Mode contoh: tidak menyambung beneran.');if(b.classList.contains('off'))return toast(PNAME[b.dataset.conn]+' belum disiapkan. Kunci app-nya perlu diisi dulu di Vercel.');b.disabled=true;try{const j=await call('start',{platform:b.dataset.conn});location.href=j.url}catch(e){b.disabled=false;toast(String(e.message||e))}});
+  el.querySelectorAll('[data-conn]').forEach(b=>b.onclick=async()=>{if(DEMO)return toast('Mode contoh: tidak menyambung beneran.');if(b.classList.contains('off'))return toast(PNAME[b.dataset.conn]+' belum disiapkan. Bilang ke Claude kalau mau diaktifkan.');b.disabled=true;try{const j=await call('start',{platform:b.dataset.conn});location.href=j.url}catch(e){b.disabled=false;toast(String(e.message||e))}});
   el.querySelectorAll('[data-ca]').forEach(i=>i.onchange=()=>{CA[i.dataset.ca]=i.value.trim();save();toast('Disimpan.')});
   el.querySelectorAll('[data-sync]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Memperbarui…';try{await call('sync',{id:b.dataset.sync});await socLoad();toast('Angka sudah diperbarui.')}catch(e){toast(String(e.message||e))}renderSet()});
   el.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Yakin putuskan?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Putuskan'},3000);return}try{await call('disconnect',{id:b.dataset.dis});await socLoad()}catch(e){toast(String(e.message||e))}});

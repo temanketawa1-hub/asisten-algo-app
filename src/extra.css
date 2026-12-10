@@ -100,3 +100,9 @@ button.acc{text-align:left;font-weight:400;width:100%;justify-content:stretch}
 .ins .dn,.st3 b.dn,.ins b.dn{color:#b42d2d}.st3 b.up,.ins b.up{color:#1f7a4d}
 .spark{display:block;margin:4px 0}.sph{display:flex;align-items:baseline;gap:10px}.sph b{font-size:22px}.sph span{font-size:13px;font-weight:700;color:var(--mute)}
 .sph .up{color:#1f7a4d}.sph .dn{color:#b42d2d}.spx{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
+.conn2{background:#fbf6ea;border:1.5px solid var(--line);border-left:5px solid var(--pc);border-radius:14px}
+.conn2 .top{display:flex;align-items:center;gap:10px;padding:9px 12px;list-style:none;cursor:pointer}.conn2 .top::-webkit-details-marker{display:none}
+.conn2 .u{flex:1;min-width:0;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.conn2 .u small{display:block;font-weight:600;font-size:12px;color:var(--mute)}.conn2 .u small.err{color:#b42d2d}
+.conn2 .tag{font-size:11.5px;font-weight:700;color:var(--ink);background:#efe4c8;border-radius:99px;padding:3px 9px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conn2 .chev{color:var(--mute);transition:transform .2s}.conn2[open] .chev{transform:rotate(90deg)}
+.conn2 .more{display:grid;gap:8px;padding:0 12px 12px}.conn2 .more input{padding:8px 12px;font-size:14px}.conn2 .row{display:flex;gap:8px}.conn2 .row button{flex:1;min-height:38px;font-size:13px}
