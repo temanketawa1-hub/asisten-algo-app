@@ -1,4 +1,5 @@
-// Sambungan akun Meta (Instagram, Facebook Page, Threads) untuk ALGO Creative Hub. V5: dashboard monitoring (statistik akun + tiap postingan).
+// Sambungan akun medsos untuk Asisten Algo: Meta (Instagram, Facebook Page, Threads), TikTok, X, YouTube.
+// V7: TikTok (Login Kit + Display API), X (OAuth 2.0 PKCE, API bayar per pakai), YouTube (Google OAuth, Data API v3 + Analytics).
 // - Token akses platform HANYA disimpan di server (tabel social_connections, dibaca pakai service-role key).
 // - Browser tidak pernah menerima token platform maupun service-role key.
 // Satu alamat callback untuk semua platform: https://<domain>/api/social  (platform dibawa di "state").
@@ -27,8 +28,23 @@ const PLATFORMS = {
   threads: {
     id: () => process.env.THREADS_APP_ID, secret: () => process.env.THREADS_APP_SECRET,
     authorize: (cid, redirect, state) => 'https://threads.com/oauth/authorize?' + qs({ client_id: cid, redirect_uri: redirect, response_type: 'code', scope: 'threads_basic,threads_manage_insights', state })
+  },
+  tiktok: {
+    id: () => process.env.TIKTOK_CLIENT_KEY, secret: () => process.env.TIKTOK_CLIENT_SECRET,
+    // disable_auto_auth=1: TikTok selalu minta login/pilih akun, jadi admin bisa sambung banyak akun bergantian
+    authorize: (cid, redirect, state) => 'https://www.tiktok.com/v2/auth/authorize/?' + qs({ client_key: cid, redirect_uri: redirect, response_type: 'code', scope: 'user.info.basic,user.info.profile,user.info.stats,video.list', state, disable_auto_auth: '1' })
+  },
+  x: {
+    id: () => process.env.X_CLIENT_ID, secret: () => process.env.X_CLIENT_SECRET,
+    authorize: (cid, redirect, state) => 'https://x.com/i/oauth2/authorize?' + qs({ response_type: 'code', client_id: cid, redirect_uri: redirect, scope: 'tweet.read users.read offline.access', state, code_challenge: pkceChallenge(state), code_challenge_method: 'S256' })
+  },
+  youtube: {
+    id: () => process.env.GOOGLE_CLIENT_ID, secret: () => process.env.GOOGLE_CLIENT_SECRET,
+    authorize: (cid, redirect, state) => 'https://accounts.google.com/o/oauth2/v2/auth?' + qs({ client_id: cid, redirect_uri: redirect, response_type: 'code', scope: 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', access_type: 'offline', prompt: 'consent select_account', include_granted_scopes: 'true', state })
   }
 };
+// Platform yang ditarik lebih jarang (X bayar per data yang dibaca). Jam, bisa diubah lewat env X_SYNC_HOURS.
+const SYNC_HOURS = () => ({ x: Math.max(1, Number(env('X_SYNC_HOURS')) || 24) });
 
 function qs(o) { return new URLSearchParams(o).toString(); }
 function env(k) { return (process.env[k] || '').trim(); }
@@ -71,6 +87,10 @@ function readState(s) {
   if (!o.ts || Date.now() - o.ts > 15 * 60 * 1000) return null;
   return o;
 }
+
+// PKCE untuk X: verifier diturunkan dari state (rahasia server), jadi tidak perlu disimpan di mana-mana.
+function pkceVerifier(state) { return crypto.createHmac('sha256', hmacKey()).update('pkce:' + state).digest('base64url'); }
+function pkceChallenge(state) { return crypto.createHash('sha256').update(pkceVerifier(state)).digest('base64url'); }
 
 /* ---------- Supabase (server) ---------- */
 function svcHeaders(extra) {
