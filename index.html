@@ -518,7 +518,7 @@ $('#bview').onclick=()=>$('.side').scrollIntoView({behavior:'smooth'});
 $('#bcopy2').onclick=async e=>{const b=e.currentTarget,o=b.dataset.o||(b.dataset.o=b.innerHTML);try{await navigator.clipboard.writeText($('#out').textContent);b.textContent='Tersalin ✓'}catch{b.textContent='Gagal, pakai tombol di hasil'}setTimeout(()=>b.innerHTML=o,2000)};
 const setStat=s=>{};
 /* ================= Asisten Algo: akun, sinkron Supabase, Ruang Akun, Atur ================= */
-const CFG=window.ALGO_CONFIG||{};const DEMO=/[?&]demo=1/.test(location.search);
+const CFG=window.ALGO_CONFIG||{};const DEMO=/[?&]demo=1/.test(location.search)&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 let sb=null,user=null,hub={},chan=null,NOTES={},CA={};
 const SOC={conns:[],daily:[],posts:[],err:'',loading:false,cfg:CFG.social||{}};
 try{if(!DEMO&&CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase)sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})}catch{sb=null}
@@ -579,8 +579,12 @@ function renderLogin(sent,email){$('#vLogin').hidden=false;['#vLap','#vAkun','#v
   const f=$('#lgf');if(f)f.onsubmit=async e=>{e.preventDefault();const em=$('#lge').value.trim(),b=f.querySelector('button');b.disabled=true;b.textContent='Mengirim…';
     const {error}=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}});if(error){b.disabled=false;b.textContent='Kirim link masuk';toast('Gagal kirim: '+error.message);return}renderLogin(true,em)};
   const bb=$('#lgback');if(bb)bb.onclick=()=>renderLogin()}
-function leaveLogin(){$('#vLogin').hidden=true;document.querySelector('.tabs').style.display='';showTab(tab)}
-(async()=>{if(!sb){save();if(DEMO)socLoad();renderSet();return}
+function leaveLogin(){$('#vLogin').hidden=true;document.querySelector('.tabs').style.display='';document.querySelector('.dock').style.visibility='';showTab(tab)}
+function gate(msg,btn){$('#vLogin').hidden=false;['#vLap','#vAkun','#vSet'].forEach(s=>$(s).hidden=true);document.querySelector('.tabs').style.display='none';document.querySelector('.dock').style.visibility='hidden';
+  $('#vLogin').innerHTML=`<div class="wrap1"><div class="acc login"><div class="n" style="font-size:22px">Asisten Algo</div><p class="hint">${msg}</p>${btn?'<button class="pri" id="gtr">Muat ulang</button>':''}</div></div>`;const r=$('#gtr');if(r)r.onclick=()=>location.reload()}
+gate('Memeriksa akun…');
+(async()=>{if(DEMO){leaveLogin();save();socLoad();renderSet();return}
+  if(!sb){gate('Tidak bisa terhubung ke server. Cek internet, lalu muat ulang. Aplikasi ini hanya bisa dipakai setelah masuk.',true);return}
   const {data}=await sb.auth.getSession();const u=data&&data.session?data.session.user:null;
   sb.auth.onAuthStateChange((ev,s)=>{const nu=s?s.user:null;if(nu&&(!user||user.id!==nu.id)){user=nu;leaveLogin();loadHub()}if(!nu&&user){user=null;renderLogin()}});
   if(u){user=u;leaveLogin();loadHub()}else renderLogin()})();
