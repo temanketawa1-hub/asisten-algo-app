@@ -1,0 +1,364 @@
+// Sambungan akun Meta (Instagram, Facebook Page, Threads) untuk ALGO Creative Hub. V5: dashboard monitoring (statistik akun + tiap postingan).
+// - Token akses platform HANYA disimpan di server (tabel social_connections, dibaca pakai service-role key).
+// - Browser tidak pernah menerima token platform maupun service-role key.
+// Satu alamat callback untuk semua platform: https://<domain>/api/social  (platform dibawa di "state").
+import crypto from 'node:crypto';
+
+const GRAPH_FB = 'https://graph.facebook.com/v27.0';
+const GRAPH_TH = 'https://graph.threads.net/v1.0';
+const DAY = 24 * 3600 * 1000;
+// App baru wajib "Unified login" (Facebook Login for Business + config_id, host graph.facebook.com).
+const IG_UNIFIED = () => !!process.env.INSTAGRAM_CONFIG_ID;
+const PLATFORMS = {
+  instagram: {
+    id: () => IG_UNIFIED() ? process.env.META_APP_ID : process.env.INSTAGRAM_APP_ID,
+    secret: () => IG_UNIFIED() ? process.env.META_APP_SECRET : process.env.INSTAGRAM_APP_SECRET,
+    authorize: (cid, redirect, state) => IG_UNIFIED()
+      ? 'https://www.facebook.com/v27.0/dialog/oauth?' + qs({ client_id: cid, redirect_uri: redirect, response_type: 'code', config_id: process.env.INSTAGRAM_CONFIG_ID, override_default_response_type: 'true', state })
+      : 'https://www.instagram.com/oauth/authorize?' + qs({ client_id: cid, redirect_uri: redirect, response_type: 'code', scope: 'instagram_business_basic,instagram_business_manage_insights', state, force_reauth: 'true' })
+  },
+  facebook: {
+    id: () => process.env.META_APP_ID, secret: () => process.env.META_APP_SECRET,
+    authorize: (cid, redirect, state) => 'https://www.facebook.com/v27.0/dialog/oauth?' + qs(Object.assign(
+      { client_id: cid, redirect_uri: redirect, response_type: 'code', state },
+      process.env.META_CONFIG_ID ? { override_default_response_type: 'true' } : {},
+      process.env.META_CONFIG_ID ? { config_id: process.env.META_CONFIG_ID } : { scope: 'pages_show_list,pages_read_engagement,read_insights' }))
+  },
+  threads: {
+    id: () => process.env.THREADS_APP_ID, secret: () => process.env.THREADS_APP_SECRET,
+    authorize: (cid, redirect, state) => 'https://threads.com/oauth/authorize?' + qs({ client_id: cid, redirect_uri: redirect, response_type: 'code', scope: 'threads_basic,threads_manage_insights', state })
+  }
+};
+
+function qs(o) { return new URLSearchParams(o).toString(); }
+function env(k) { return (process.env[k] || '').trim(); }
+function baseUrl(req) {
+  const fixed = env('APP_BASE_URL').replace(/\/+$/, '');
+  if (fixed) return fixed;
+  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  return 'https://' + host;
+}
+function redirectUri(req) { return baseUrl(req) + '/api/social'; }
+function configured() {
+  const core = !!(env('SUPABASE_URL') && env('SUPABASE_SERVICE_ROLE_KEY') && (env('SUPABASE_ANON_KEY') || env('SUPABASE_PUBLISHABLE_KEY')));
+  const out = {};
+  for (const p of Object.keys(PLATFORMS)) out[p] = core && !!(PLATFORMS[p].id() && PLATFORMS[p].secret());
+  return out;
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const isoDay = (d) => new Date(d).toISOString().slice(0, 10);
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const k = i++; try { out[k] = await fn(items[k], k); } catch (e) { out[k] = { error: String(e.message || e) }; } }
+  }));
+  return out;
+}
+
+/* ---------- state (ditandatangani, berlaku 15 menit) ---------- */
+function hmacKey() { return crypto.createHash('sha256').update('algo-social:' + env('SUPABASE_SERVICE_ROLE_KEY')).digest(); }
+function signState(obj) {
+  const body = Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const sig = crypto.createHmac('sha256', hmacKey()).update(body).digest('base64url');
+  return body + '.' + sig;
+}
+function readState(s) {
+  const [body, sig] = String(s || '').split('.');
+  if (!body || !sig) return null;
+  const good = crypto.createHmac('sha256', hmacKey()).update(body).digest('base64url');
+  if (good.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(good), Buffer.from(sig))) return null;
+  const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  if (!o.ts || Date.now() - o.ts > 15 * 60 * 1000) return null;
+  return o;
+}
+
+/* ---------- Supabase (server) ---------- */
+function svcHeaders(extra) {
+  const key = env('SUPABASE_SERVICE_ROLE_KEY');
+  const h = { apikey: key, 'Content-Type': 'application/json' };
+  if (key.startsWith('eyJ')) h.Authorization = 'Bearer ' + key; // kunci lama (JWT)
+  return Object.assign(h, extra || {});
+}
+async function rest(path, opts) {
+  const r = await fetch(env('SUPABASE_URL') + '/rest/v1/' + path, Object.assign({}, opts, { headers: svcHeaders((opts || {}).headers) }));
+  const text = await r.text();
+  if (!r.ok) throw new Error('Database: ' + r.status + ' ' + text.slice(0, 200));
+  return text ? JSON.parse(text) : null;
+}
+const upsert = (table, conflict, rows) => rest(table + '?on_conflict=' + conflict, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+const patch = (table, filter, obj) => rest(table + '?' + filter, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(obj) });
+async function userFromRequest(req) {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const r = await fetch(env('SUPABASE_URL') + '/auth/v1/user', { headers: { apikey: env('SUPABASE_ANON_KEY') || env('SUPABASE_PUBLISHABLE_KEY'), Authorization: auth } });
+  if (!r.ok) return null;
+  const u = await r.json();
+  return u && u.id ? u : null;
+}
+async function saveConnection(row) { await upsert('social_connections', 'owner_id,platform,ext_id', row); }
+/* ---------- HTTP helper ---------- */
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) {
+    const e = j.error && (j.error.error_user_msg || j.error.message || j.error_message || j.error) || j.error_message || ('HTTP ' + r.status);
+    throw new Error(typeof e === 'string' ? e : JSON.stringify(e));
+  }
+  return j;
+}
+const form = (o) => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: qs(o) });
+const plusDays = (s) => new Date(Date.now() + (Number(s) || 0) * 1000).toISOString();
+const num = (v) => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+
+/* ---------- tukar kode -> token jangka panjang -> profil ---------- */
+async function finishInstagram(code, redirect, uid) {
+  const short = await getJSON('https://api.instagram.com/oauth/access_token', form({ client_id: env('INSTAGRAM_APP_ID'), client_secret: env('INSTAGRAM_APP_SECRET'), grant_type: 'authorization_code', redirect_uri: redirect, code }));
+  const long = await getJSON('https://graph.instagram.com/access_token?' + qs({ grant_type: 'ig_exchange_token', client_secret: env('INSTAGRAM_APP_SECRET'), access_token: short.access_token }));
+  const me = await getJSON('https://graph.instagram.com/v23.0/me?' + qs({ fields: 'user_id,username,name', access_token: long.access_token }));
+  await saveConnection({ owner_id: uid, platform: 'instagram', ext_id: String(me.user_id || me.id), username: me.username || '', name: me.name || me.username || '', access_token: long.access_token, token_expires_at: plusDays(long.expires_in), token_refreshed_at: new Date().toISOString() });
+  return 1;
+}
+async function finishFacebook(code, redirect, uid) {
+  const long = await fbCodeToToken(code, redirect);
+  const pages = await getJSON(GRAPH_FB + '/me/accounts?' + qs({ fields: 'id,name,username,access_token', limit: '100', access_token: long.access_token }));
+  const list = pages.data || [];
+  for (const p of list) {
+    // Token halaman dari token user jangka panjang tidak kedaluwarsa.
+    await saveConnection({ owner_id: uid, platform: 'facebook', ext_id: String(p.id), username: p.username || '', name: p.name || '', access_token: p.access_token, token_expires_at: null, token_refreshed_at: new Date().toISOString() });
+  }
+  return list.length;
+}
+async function finishThreads(code, redirect, uid) {
+  const short = await getJSON('https://graph.threads.net/oauth/access_token', form({ client_id: env('THREADS_APP_ID'), client_secret: env('THREADS_APP_SECRET'), grant_type: 'authorization_code', redirect_uri: redirect, code }));
+  const long = await getJSON('https://graph.threads.net/access_token?' + qs({ grant_type: 'th_exchange_token', client_secret: env('THREADS_APP_SECRET'), access_token: short.access_token }));
+  const me = await getJSON(GRAPH_TH + '/me?' + qs({ fields: 'id,username,name', access_token: long.access_token }));
+  await saveConnection({ owner_id: uid, platform: 'threads', ext_id: String(me.id), username: me.username || '', name: me.name || me.username || '', access_token: long.access_token, token_expires_at: plusDays(long.expires_in), token_refreshed_at: new Date().toISOString() });
+  return 1;
+}
+async function fbCodeToToken(code, redirect) {
+  const short = await getJSON(GRAPH_FB + '/oauth/access_token?' + qs({ client_id: env('META_APP_ID'), client_secret: env('META_APP_SECRET'), redirect_uri: redirect, code }));
+  // Token system user (Business Integration) sudah jangka panjang; token user biasa ditukar ke 60 hari.
+  try {
+    const long = await getJSON(GRAPH_FB + '/oauth/access_token?' + qs({ grant_type: 'fb_exchange_token', client_id: env('META_APP_ID'), client_secret: env('META_APP_SECRET'), fb_exchange_token: short.access_token }));
+    if (long && long.access_token) return long;
+  } catch (e) { /* bukan token user: pakai apa adanya */ }
+  return short;
+}
+async function finishInstagramUnified(code, redirect, uid) {
+  const tok = await fbCodeToToken(code, redirect);
+  const t = tok.access_token;
+  let ids = [];
+  try { const a = await getJSON(GRAPH_FB + '/me/assigned_instagram_accounts?' + qs({ access_token: t })); ids = (a.data || []).map(x => String(x.id)); } catch (e) { /* coba jalur halaman */ }
+  if (!ids.length) {
+    const pages = await getJSON(GRAPH_FB + '/me/accounts?' + qs({ fields: 'instagram_business_account', limit: '100', access_token: t }));
+    ids = (pages.data || []).map(p => p.instagram_business_account && String(p.instagram_business_account.id)).filter(Boolean);
+  }
+  if (!ids.length) throw new Error('Tidak ada akun Instagram profesional yang dibagikan. Ulangi dan centang akun IG-nya.');
+  for (const id of ids) {
+    let me = {};
+    try { me = await getJSON(GRAPH_FB + '/' + id + '?' + qs({ fields: 'username,name', access_token: t })); } catch (e) { /* tetap simpan */ }
+    await saveConnection({ owner_id: uid, platform: 'instagram', ext_id: id, username: me.username || '', name: me.name || me.username || '', access_token: t, token_expires_at: tok.expires_in ? plusDays(tok.expires_in) : null, token_refreshed_at: new Date().toISOString() });
+  }
+  return ids.length;
+}
+const FINISH = { instagram: (c, r, u) => IG_UNIFIED() ? finishInstagramUnified(c, r, u) : finishInstagram(c, r, u), facebook: finishFacebook, threads: finishThreads };
+
+/* ---------- token ---------- */
+const igLegacy = (c) => c.platform === 'instagram' && String(c.access_token).startsWith('IG');
+async function maybeRefresh(c) {
+  const age = Date.now() - new Date(c.token_refreshed_at || 0).getTime();
+  if (age < 7 * DAY) return c.access_token;
+  let j = null;
+  if (igLegacy(c)) j = await getJSON('https://graph.instagram.com/refresh_access_token?' + qs({ grant_type: 'ig_refresh_token', access_token: c.access_token }));
+  else if (c.platform === 'threads') j = await getJSON('https://graph.threads.net/refresh_access_token?' + qs({ grant_type: 'th_refresh_token', access_token: c.access_token }));
+  if (!j || !j.access_token) return c.access_token;
+  await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), { access_token: j.access_token, token_expires_at: plusDays(j.expires_in), token_refreshed_at: new Date().toISOString() });
+  c.access_token = j.access_token;
+  return j.access_token;
+}
+const igHost = (c) => igLegacy(c) ? 'https://graph.instagram.com/v23.0' : GRAPH_FB;
+
+/* ---------- statistik ---------- */
+// Coba sekumpulan metrik sekaligus; kalau ditolak, ulangi satu per satu (metrik yang tidak didukung dilewati).
+async function tryMetrics(urlFor, metrics) {
+  try { return (await getJSON(urlFor(metrics.join(',')))).data || []; }
+  catch (e) {
+    if (metrics.length === 1) return [];
+    const parts = await pool(metrics, 4, async (m) => { try { return (await getJSON(urlFor(m))).data || []; } catch (e2) { return []; } });
+    return parts.flat();
+  }
+}
+const metricVal = (m) => {
+  if (!m) return null;
+  if (m.total_value && m.total_value.value !== undefined) return num(m.total_value.value);
+  if (Array.isArray(m.values)) return m.values.reduce((t, v) => t + (typeof v.value === 'number' ? v.value : 0), 0);
+  return null;
+};
+const toMap = (arr) => { const o = {}; (arr || []).forEach(m => { const v = metricVal(m); if (v !== null) o[m.name] = v; }); return o; };
+const RANGE_DAYS = 28;
+
+async function statsInstagram(c, token) {
+  const H = igHost(c), id = igLegacy(c) ? 'me' : c.ext_id;
+  const prof = await getJSON(H + '/' + id + '?' + qs({ fields: 'username,name,followers_count,media_count,profile_picture_url', access_token: token }));
+  const until = Math.floor(Date.now() / 1000), since = until - RANGE_DAYS * 86400;
+  const acct = toMap(await tryMetrics(m => H + '/' + id + '/insights?' + qs({ metric: m, period: 'day', metric_type: 'total_value', since: String(since), until: String(until), access_token: token }),
+    ['reach', 'views', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'saves', 'shares', 'profile_links_taps']));
+  const media = await getJSON(H + '/' + id + '/media?' + qs({ fields: 'id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count', limit: '20', access_token: token })).catch(() => ({ data: [] }));
+  const posts = await pool(media.data || [], 6, async (p) => {
+    const base = ['reach', 'views', 'saved', 'shares', 'total_interactions'];
+    const ins = toMap(await tryMetrics(m => H + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), base));
+    return {
+      ext_id: String(p.id), posted_at: p.timestamp || null, kind: p.media_product_type === 'REELS' ? 'REELS' : (p.media_type || ''),
+      caption: String(p.caption || '').slice(0, 500), permalink: p.permalink || '', thumb: p.thumbnail_url || (p.media_type === 'VIDEO' ? '' : p.media_url) || '',
+      metrics: Object.assign({ likes: num(p.like_count), comments: num(p.comments_count) }, ins)
+    };
+  });
+  return { followers: num(prof.followers_count), username: prof.username, avatar: prof.profile_picture_url || '', metrics: Object.assign({ posts_total: num(prof.media_count) }, acct), posts };
+}
+
+async function statsFacebook(c, token) {
+  const prof = await getJSON(GRAPH_FB + '/' + c.ext_id + '?' + qs({ fields: 'name,username,followers_count,fan_count,picture{url}', access_token: token }));
+  const until = Math.floor(Date.now() / 1000), since = until - RANGE_DAYS * 86400;
+  const acct = toMap(await tryMetrics(m => GRAPH_FB + '/' + c.ext_id + '/insights?' + qs({ metric: m, period: 'day', since: String(since), until: String(until), access_token: token }),
+    ['page_media_view', 'page_post_engagements', 'page_views_total', 'page_follows']));
+  const out = {};
+  if (acct.page_media_view !== undefined) out.views = acct.page_media_view;
+  if (acct.page_post_engagements !== undefined) out.total_interactions = acct.page_post_engagements;
+  if (acct.page_views_total !== undefined) out.profile_views = acct.page_views_total;
+  const feed = await getJSON(GRAPH_FB + '/' + c.ext_id + '/posts?' + qs({ fields: 'id,message,created_time,permalink_url,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)', limit: '20', access_token: token })).catch(() => ({ data: [] }));
+  const posts = await pool(feed.data || [], 6, async (p) => {
+    const ins = toMap(await tryMetrics(m => GRAPH_FB + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), ['post_media_view', 'post_clicks']));
+    const likes = p.reactions && p.reactions.summary ? num(p.reactions.summary.total_count) : null;
+    const comments = p.comments && p.comments.summary ? num(p.comments.summary.total_count) : null;
+    const shares = p.shares ? num(p.shares.count) : 0;
+    const m = { likes, comments, shares };
+    if (ins.post_media_view !== undefined) m.views = ins.post_media_view;
+    if (ins.post_clicks !== undefined) m.clicks = ins.post_clicks;
+    m.total_interactions = (likes || 0) + (comments || 0) + (shares || 0);
+    return { ext_id: String(p.id), posted_at: p.created_time || null, kind: p.full_picture ? 'POST' : 'TEXT', caption: String(p.message || '').slice(0, 500), permalink: p.permalink_url || '', thumb: p.full_picture || '', metrics: m };
+  });
+  return { followers: num(prof.followers_count != null ? prof.followers_count : prof.fan_count), username: prof.username || '', avatar: prof.picture && prof.picture.data ? prof.picture.data.url : '', metrics: out, posts };
+}
+
+async function statsThreads(c, token) {
+  const fol = await getJSON(GRAPH_TH + '/' + c.ext_id + '/threads_insights?' + qs({ metric: 'followers_count', access_token: token }));
+  const followers = metricVal((fol.data || []).find(x => x.name === 'followers_count'));
+  const until = Math.floor(Date.now() / 1000), since = Math.max(1717200000, until - RANGE_DAYS * 86400);
+  const acct = toMap(await tryMetrics(m => GRAPH_TH + '/' + c.ext_id + '/threads_insights?' + qs({ metric: m, since: String(since), until: String(until), access_token: token }), ['views', 'likes', 'replies', 'reposts', 'quotes']));
+  if (acct.likes !== undefined || acct.replies !== undefined) acct.total_interactions = (acct.likes || 0) + (acct.replies || 0) + (acct.reposts || 0) + (acct.quotes || 0);
+  let prof = {};
+  try { prof = await getJSON(GRAPH_TH + '/me?' + qs({ fields: 'username,threads_profile_picture_url', access_token: token })); } catch (e) { /* opsional */ }
+  const list = await getJSON(GRAPH_TH + '/' + c.ext_id + '/threads?' + qs({ fields: 'id,text,media_type,permalink,timestamp,thumbnail_url,media_url,is_quote_post', limit: '20', access_token: token })).catch(() => ({ data: [] }));
+  const items = (list.data || []).filter(p => p.media_type !== 'REPOST_FACADE');
+  const posts = await pool(items, 6, async (p) => {
+    const ins = toMap(await tryMetrics(m => GRAPH_TH + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), ['views', 'likes', 'replies', 'reposts', 'quotes', 'shares']));
+    ins.total_interactions = (ins.likes || 0) + (ins.replies || 0) + (ins.reposts || 0) + (ins.quotes || 0);
+    return { ext_id: String(p.id), posted_at: p.timestamp || null, kind: p.media_type || '', caption: String(p.text || '').slice(0, 500), permalink: p.permalink || '', thumb: p.thumbnail_url || (p.media_type === 'IMAGE' ? p.media_url : '') || '', metrics: ins };
+  });
+  return { followers, username: prof.username || c.username, avatar: prof.threads_profile_picture_url || '', metrics: acct, posts };
+}
+
+const STATS = { instagram: statsInstagram, facebook: statsFacebook, threads: statsThreads };
+async function syncConnection(c) {
+  const token = await maybeRefresh(c);
+  const s = await STATS[c.platform](c, token);
+  const now = new Date().toISOString();
+  await upsert('social_stats', 'conn_id,day', [{ conn_id: c.id, owner_id: c.owner_id, day: isoDay(Date.now()), followers: s.followers, metrics: s.metrics, updated_at: now }]);
+  if (s.posts && s.posts.length) await upsert('social_posts', 'conn_id,ext_id', s.posts.filter(p => p && !p.error).map(p => Object.assign({ conn_id: c.id, owner_id: c.owner_id, updated_at: now }, p)));
+  await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), Object.assign({ last_synced_at: now, last_error: null }, s.avatar ? { avatar_url: s.avatar } : {}));
+  return { id: c.id, platform: c.platform, followers: s.followers, username: s.username || c.username, metrics: s.metrics, posts: (s.posts || []).length };
+}
+
+const PUBLIC_COLS = 'id,platform,ext_id,username,name,avatar_url,created_at,token_expires_at,last_synced_at,last_error';
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const back = (q) => { res.statusCode = 302; res.setHeader('Location', baseUrl(req) + '/?' + qs(q) + '#pengaturan'); res.end(); };
+
+  try {
+    /* ---- 1) Callback dari Meta (GET ?code=...&state=...) ---- */
+    if (req.method === 'GET') {
+      const q = req.query || {};
+      if (!q.code && !q.error && !q.state) return res.status(200).json({ ok: true, configured: configured() });
+      const st = readState(q.state);
+      if (!st) return back({ social_err: 'Sesi sambung kedaluwarsa. Coba sambungkan lagi.' });
+      if (q.error) return back({ social_err: 'Dibatalkan: ' + (q.error_description || q.error_reason || q.error) });
+      const code = String(q.code).replace(/#_$/, '');
+      const n = await FINISH[st.p](code, redirectUri(req), st.uid);
+      return back({ social_ok: st.p, n: String(n) });
+    }
+
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Metode tidak didukung' });
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+
+    /* ---- Pemicu berkala (Supabase pg_cron tiap 5 menit). Tanpa login: hanya menarik statistik sambungan yang sudah lebih dari 1 jam. ---- */
+    if (body.action === 'pump') {
+      const t0 = Date.now();
+      let synced = 0;
+      const stale = await rest('social_connections?select=*&or=(last_synced_at.is.null,last_synced_at.lt.' + encodeURIComponent(new Date(Date.now() - 55 * 60 * 1000).toISOString()) + ')&order=last_synced_at.asc.nullsfirst&limit=4', { method: 'GET' }) || [];
+      for (const c of stale) {
+        if (Date.now() - t0 > 40000) break;
+        try { await syncConnection(c); synced++; }
+        catch (e) { await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), { last_synced_at: new Date().toISOString(), last_error: String(e.message || e).slice(0, 200) }).catch(() => {}); }
+      }
+      return res.status(200).json({ ok: true, synced });
+    }
+
+    const cfg = configured();
+    const user = await userFromRequest(req);
+    if (!user) return res.status(401).json({ error: 'Belum masuk' });
+    const mine = '&owner_id=eq.' + user.id;
+
+    /* ---- 2) Mulai sambung: kirim balik URL login platform ---- */
+    if (body.action === 'start') {
+      const p = PLATFORMS[body.platform];
+      if (!p) return res.status(400).json({ error: 'Platform tidak dikenal' });
+      if (!cfg[body.platform]) return res.status(400).json({ error: 'Kunci app ' + body.platform + ' belum diisi di Vercel' });
+      const state = signState({ uid: user.id, p: body.platform, ts: Date.now(), n: crypto.randomBytes(8).toString('hex') });
+      return res.status(200).json({ url: p.authorize(p.id(), redirectUri(req), state) });
+    }
+
+    /* ---- 3) Daftar sambungan (tanpa token) ---- */
+    if (body.action === 'list') {
+      const rows = await rest('social_connections?select=' + PUBLIC_COLS + mine + '&order=platform,created_at', { method: 'GET' });
+      return res.status(200).json({ configured: cfg, connections: rows || [] });
+    }
+
+    /* ---- 4) Tarik statistik (semua, atau satu sambungan lewat body.id) ---- */
+    if (body.action === 'sync') {
+      const rows = await rest('social_connections?select=*' + mine + (body.id ? '&id=eq.' + encodeURIComponent(body.id) : ''), { method: 'GET' }) || [];
+      const results = await pool(rows, 3, async (c) => {
+        try { return await syncConnection(c); }
+        catch (e) {
+          const msg = String(e.message || e).slice(0, 200);
+          await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), { last_error: msg }).catch(() => {});
+          return { id: c.id, platform: c.platform, error: msg };
+        }
+      });
+      return res.status(200).json({ results, at: new Date().toISOString() });
+    }
+
+    /* ---- 5) Baca statistik tersimpan (riwayat harian + postingan) ---- */
+    if (body.action === 'stats') {
+      const days = Math.min(365, Number(body.days) || 90);
+      const since = isoDay(Date.now() - days * DAY);
+      const [daily, posts] = await Promise.all([
+        rest('social_stats?select=conn_id,day,followers,metrics' + mine + '&day=gte.' + since + '&order=day', { method: 'GET' }),
+        rest('social_posts?select=conn_id,ext_id,posted_at,kind,caption,permalink,thumb,metrics' + mine + '&order=posted_at.desc&limit=300', { method: 'GET' })
+      ]);
+      return res.status(200).json({ daily: daily || [], posts: posts || [] });
+    }
+
+    /* ---- 8) Putuskan sambungan ---- */
+    if (body.action === 'disconnect') {
+      await rest('social_connections?id=eq.' + encodeURIComponent(body.id) + mine, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+      return res.status(200).json({ ok: true });
+    }
+
+    return res.status(400).json({ error: 'Aksi tidak dikenal' });
+  } catch (e) {
+    const msg = String(e && e.message || e).slice(0, 300);
+    if (req.method === 'GET') return back({ social_err: msg });
+    return res.status(500).json({ error: msg });
+  }
+}
