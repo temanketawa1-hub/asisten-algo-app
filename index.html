@@ -544,50 +544,68 @@ document.addEventListener('click',e=>{if(!menu.hidden&&!menu.contains(e.target))
 $('#bren').onclick=()=>{menu.hidden=true;$('#rname').focus();$('#rname').select()};
 $('#bdup').onclick=()=>{menu.hidden=true;const c=JSON.parse(JSON.stringify(cur));c.id=uid();c.nama=(cur.nama||'Laporan')+' (salinan)';c.updated=Date.now();c.items.forEach(it=>it.id=uid());reps.push(c);cur=c;renderPosts();save();toast('Laporan diduplikat.')};
 
-/* ---------- simpan ke Supabase (tabel hub_state, kolom data.rekap) ---------- */
-function setSync(s,txt){const p=$('#sync');if(!p)return;p.className='pill '+(s||'');p.textContent=txt||({ok:'Tersimpan di akun',busy:'Menyimpan…',err:'Gagal simpan, dicoba lagi',local:'Tersimpan di browser ini',ro:'Belum masuk'}[s]||'')}
-let tm=null,busy=false,again=false,lastPush=0;
+/* ---------- simpan ke tim (lewat /api/social: team_reports) ---------- */
+function setSync(s,txt){const p=$('#sync');if(!p)return;p.className='pill '+(s||'');p.textContent=txt||({ok:'Tersimpan di tim',busy:'Menyimpan…',err:'Gagal simpan, dicoba lagi',local:'Tersimpan di browser ini',ro:'Belum masuk'}[s]||'')}
+let tm=null,busy=false,again=false,ROLE='',sent={},polling=null;
+const sig=o=>JSON.stringify(o);const filled=r=>r&&r.items&&r.items.some(i=>i.akun||i.judul);
 function save(){try{localStorage.setItem(LS,JSON.stringify(reps));localStorage.setItem(LS+'-x',JSON.stringify({NOTES,CA}))}catch{}
-  if(sb&&user){setSync('busy');clearTimeout(tm);tm=setTimeout(flush,900)}else setSync(DEMO?'local':(sb?'ro':'local'),DEMO?'Mode contoh, tidak tersimpan ke akun':'')}
-async function flush(){if(busy){again=true;return}busy=true;
-  try{hub=Object.assign({},hub);hub.rekap=Object.assign({},hub.rekap,{reports:reps,notes:NOTES,connAkun:CA});hub.updatedAt=lastPush=Date.now();
-    const {error}=await sb.from('hub_state').upsert({owner_id:user.id,data:hub,updated_at:new Date().toISOString()},{onConflict:'owner_id'});if(error)throw error;setSync('ok')}
+  if(sb&&user&&ROLE){setSync('busy');clearTimeout(tm);tm=setTimeout(flush,900)}else setSync(DEMO?'local':(sb?'ro':'local'),DEMO?'Mode contoh, tidak tersimpan ke akun':'')}
+async function flush(){if(busy){again=true;return}busy=true;tm=null;
+  try{const out=[],ids=new Set();
+    for(const r of reps){ids.add(r.id);const j=sig(r);if(sent[r.id]!==j&&(filled(r)||sent[r.id]))out.push({id:r.id,data:r})}
+    for(const id in sent)if(id!=='__meta'&&sent[id]!=='DEL'&&!ids.has(id))out.push({id,data:{id},deleted:true});
+    const m={notes:NOTES,connAkun:CA};if(sent.__meta!==sig(m))out.push({id:'__meta',data:m});
+    if(out.length){await call('saveReports',{reports:out});for(const o of out)sent[o.id]=o.deleted?'DEL':sig(o.data)}
+    setSync('ok')}
   catch(e){setSync('err');setTimeout(()=>save(),8000)}
   busy=false;if(again){again=false;flush()}}
 function start(list){reps=list.length?list:[newRep()];const keep=cur&&reps.find(r=>r.id===cur.id);cur=keep||[...reps].sort((a,b)=>(b.updated||0)-(a.updated||0))[0];renderPosts()}
 let local=[];try{local=JSON.parse(localStorage.getItem(LS)||'[]')}catch{}
 try{const x=JSON.parse(localStorage.getItem(LS+'-x')||'{}');NOTES=x.NOTES||{};CA=x.CA||{}}catch{}
 start(local);
-function applyRemote(d,first){hub=d||{};const rk=hub.rekap||{};NOTES=Object.assign({},rk.notes||{},first?NOTES:{});CA=Object.assign({},rk.connAkun||{},first?CA:{});
-  const remote=(rk.reports||[]).filter(r=>r&&r.id);const byId=new Map(remote.map(r=>[r.id,r]));let push=false;
-  if(first)for(const l of local){const r=byId.get(l.id);if((!r||(l.updated||0)>(r.updated||0))&&l.items?.some(i=>i.akun||i.judul)){byId.set(l.id,l);push=true}}
-  start([...byId.values()]);if(tab==='akun')renderAkun();return push}
-async function loadHub(){setSync('busy','Memuat data akun…');
-  const {data,error}=await sb.from('hub_state').select('data').eq('owner_id',user.id).maybeSingle();
-  if(error){setSync('err','Gagal memuat: '+error.message);return}
-  const push=applyRemote(data&&data.data,true);if(push||!data)save();else setSync('ok');
-  if(chan)sb.removeChannel(chan);
-  chan=sb.channel('asisten-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'hub_state',filter:'owner_id=eq.'+user.id},pl=>{
-    const d=pl.new&&pl.new.data;if(!d||!d.updatedAt||d.updatedAt<=lastPush||busy||tm&&$('#sync').classList.contains('busy'))return;
-    lastPush=d.updatedAt;applyRemote(d,false);toast('Data diperbarui dari perangkat lain.')}).subscribe();
-  socLoad()}
+async function pull(first,old){const j=await call('reports');const rows=j.reports||[];
+  if(!first&&(busy||tm))return;const ae=document.activeElement;if(!first&&ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;
+  let meta=null;const remote=new Map(),del=new Set();
+  for(const row of rows){if(row.id==='__meta'){meta=row.data||{};continue}if(row.deleted){del.add(row.id);continue}if(row.data&&row.data.id)remote.set(row.id,row.data)}
+  let mine=reps;if(first){mine=local.slice();if(old&&!rows.length){mine=mine.concat((old.reports||[]).filter(r=>r&&r.id));NOTES=Object.assign({},old.notes||{},NOTES);CA=Object.assign({},old.connAkun||{},CA)}}
+  const before=sig(reps),byId=new Map();let push=false;
+  for(const[id,d]of remote){byId.set(id,d)}
+  for(const l of mine){if(del.has(l.id))continue;const r=byId.get(l.id),dirty=sent[l.id]!==sig(l);
+    if(!r){if(sent[l.id]===undefined&&(filled(l)||!first)){byId.set(l.id,l);if(filled(l))push=true}}
+    else if(dirty&&(l.updated||0)>(r.updated||0)){byId.set(l.id,l);push=true}}
+  for(const[id,d]of remote)if(byId.get(id)===d)sent[id]=sig(d);for(const id of del)sent[id]='DEL';
+  if(meta){const mDirty=sent.__meta!==undefined&&sent.__meta!==sig({notes:NOTES,connAkun:CA});
+    if(first){NOTES=Object.assign({},NOTES,meta.notes||{});CA=Object.assign({},CA,meta.connAkun||{})}else if(!mDirty){NOTES=meta.notes||{};CA=meta.connAkun||{}}
+    sent.__meta=sig(meta);if(first&&sig({notes:NOTES,connAkun:CA})!==sent.__meta)push=true}
+  else if(first&&(Object.keys(NOTES).length||Object.keys(CA).length))push=true;
+  const list=[...byId.values()];if(first||sig(list)!==before){start(list);if(tab==='akun'&&!first)renderAkun()}
+  if(push)save();else setSync('ok')}
+async function loadHub(){gate('Memeriksa akun…');let me;
+  try{me=await call('me')}catch(e){gate('Gagal memeriksa akun: '+esc(String(e.message||e)),true,true);return}
+  ROLE=me.role;if(ROLE==='none'){gate('Email <b>'+esc(user.email||'')+'</b> belum didaftarkan. Minta admin menambahkan email ini di menu <b>Atur</b>, lalu muat ulang halaman ini.',true,true);return}
+  leaveLogin();setSync('busy','Memuat data tim…');
+  try{let old=null;if(ROLE==='admin'){const {data}=await sb.from('hub_state').select('data').eq('owner_id',user.id).maybeSingle();old=data&&data.data&&data.data.rekap||null}
+    await pull(true,old)}catch(e){setSync('err','Gagal memuat: '+String(e.message||e))}
+  clearInterval(polling);polling=setInterval(()=>{if(!document.hidden)pull(false).catch(()=>{})},30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ROLE)pull(false).catch(()=>{})});
+  socLoad();renderSet()}
 
 /* ---------- login ---------- */
 function renderLogin(sent,email){$('#vLogin').hidden=false;['#vLap','#vAkun','#vSet'].forEach(s=>$(s).hidden=true);document.querySelector('.tabs').style.display='none';document.querySelector('.dock').style.visibility='hidden';
   $('#vLogin').innerHTML=`<div class="wrap1"><div class="acc login"><div class="n" style="font-size:22px">Masuk ke Asisten Algo</div>`+(sent?`<p class="hint">Link masuk sudah dikirim ke <b>${esc(email)}</b>. Buka email itu <b>di browser ini</b> lalu ketuk linknya.</p><button id="lgback">Pakai email lain</button>`:
-  `<p class="hint">Pakai email yang sama dengan ALGO Hub. Tanpa password, kami kirim link sekali pakai.</p><form id="lgf" style="display:grid;gap:10px"><input type="email" id="lge" required placeholder="nama@email.com" autocomplete="email"><button class="pri">Kirim link masuk</button></form>`)+`</div></div>`;
+  `<p class="hint">Pakai email yang sudah didaftarkan admin. Tanpa password, kami kirim link sekali pakai.</p><form id="lgf" style="display:grid;gap:10px"><input type="email" id="lge" required placeholder="nama@email.com" autocomplete="email"><button class="pri">Kirim link masuk</button></form>`)+`</div></div>`;
   const f=$('#lgf');if(f)f.onsubmit=async e=>{e.preventDefault();const em=$('#lge').value.trim(),b=f.querySelector('button');b.disabled=true;b.textContent='Mengirim…';
     const {error}=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}});if(error){b.disabled=false;b.textContent='Kirim link masuk';toast('Gagal kirim: '+error.message);return}renderLogin(true,em)};
   const bb=$('#lgback');if(bb)bb.onclick=()=>renderLogin()}
 function leaveLogin(){$('#vLogin').hidden=true;document.querySelector('.tabs').style.display='';document.querySelector('.dock').style.visibility='';showTab(tab)}
-function gate(msg,btn){$('#vLogin').hidden=false;['#vLap','#vAkun','#vSet'].forEach(s=>$(s).hidden=true);document.querySelector('.tabs').style.display='none';document.querySelector('.dock').style.visibility='hidden';
-  $('#vLogin').innerHTML=`<div class="wrap1"><div class="acc login"><div class="n" style="font-size:22px">Asisten Algo</div><p class="hint">${msg}</p>${btn?'<button class="pri" id="gtr">Muat ulang</button>':''}</div></div>`;const r=$('#gtr');if(r)r.onclick=()=>location.reload()}
+function gate(msg,btn,out){$('#vLogin').hidden=false;['#vLap','#vAkun','#vSet'].forEach(s=>$(s).hidden=true);document.querySelector('.tabs').style.display='none';document.querySelector('.dock').style.visibility='hidden';
+  $('#vLogin').innerHTML=`<div class="wrap1"><div class="acc login"><div class="n" style="font-size:22px">Asisten Algo</div><p class="hint">${msg}</p>${btn?'<button class="pri" id="gtr">Muat ulang</button>':''}${out?'<button class="ghost" id="gto">Keluar, pakai email lain</button>':''}</div></div>`;const r=$('#gtr');if(r)r.onclick=()=>location.reload();const o=$('#gto');if(o)o.onclick=async()=>{await sb.auth.signOut();location.reload()}}
 gate('Memeriksa akun…');
 (async()=>{if(DEMO){leaveLogin();save();socLoad();renderSet();return}
   if(!sb){gate('Tidak bisa terhubung ke server. Cek internet, lalu muat ulang. Aplikasi ini hanya bisa dipakai setelah masuk.',true);return}
   const {data}=await sb.auth.getSession();const u=data&&data.session?data.session.user:null;
-  sb.auth.onAuthStateChange((ev,s)=>{const nu=s?s.user:null;if(nu&&(!user||user.id!==nu.id)){user=nu;leaveLogin();loadHub()}if(!nu&&user){user=null;renderLogin()}});
-  if(u){user=u;leaveLogin();loadHub()}else renderLogin()})();
+  sb.auth.onAuthStateChange((ev,s)=>{const nu=s?s.user:null;if(nu&&(!user||user.id!==nu.id)){user=nu;loadHub()}if(!nu&&user){user=null;ROLE='';renderLogin()}});
+  if(u){user=u;loadHub()}else renderLogin()})();
 
 /* ---------- data medsos lewat /api/social ---------- */
 async function call(action,extra){if(DEMO)return demoCall(action,extra);
@@ -653,18 +671,20 @@ function renderDetail(x,i){const el=$('#vAkun');const v28=x.v28;
   $('#accnote').oninput=e=>{NOTES[nk(x.name)]=e.target.value;save()}}
 
 /* ---------- Atur ---------- */
-function renderSet(){const el=$('#setdyn');if(!el)return;let h='';
+function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE==='admin'||DEMO;
   h+=`<div class="acc"><div class="n">Akun</div>`;
   if(DEMO)h+=`<p class="hint" style="margin:0">Mode contoh. Buka tanpa <b>?demo=1</b> untuk masuk dengan akun asli.</p>`;
   else if(!sb)h+=`<p class="hint" style="margin:0">Belum tersambung ke server, data cuma tersimpan di browser ini. Cek /api/health di Vercel.</p>`;
-  else if(user)h+=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="hint" style="margin:0">Masuk sebagai <b>${esc(user.email||'')}</b></span><span id="sync" class="pill"></span><button class="ghost" id="blogout" style="margin-left:auto">Keluar</button></div>`;
+  else if(user)h+=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="hint" style="margin:0">Masuk sebagai <b>${esc(user.email||'')}</b> · ${ROLE==='admin'?'Admin':'User'}</span><span id="sync" class="pill"></span><button class="ghost" id="blogout" style="margin-left:auto">Keluar</button></div>`;
   h+=`</div>`;
-  h+=`<div class="acc"><div class="n">Sambungan Meta</div><p class="hint" style="margin:0">Angka IG, Facebook Page, dan Threads ditarik otomatis tiap jam oleh server. Pilih nama akun laporan untuk tiap sambungan supaya masuk ke Ruang Akun yang benar.</p>
-    <div class="addp">${['instagram','facebook','threads'].map(p=>`<button data-conn="${p}" ${SOC.cfg[p]||DEMO?'':'disabled title="Kunci app belum diisi di Vercel"'}>${logoS(PMAP[p],22)} + ${PNAME[p]}</button>`).join('')}</div>`;
+  if(ROLE==='admin')h+=`<div class="acc"><div class="n">Anggota tim</div><p class="hint" style="margin:0">Orang yang emailnya ada di sini bisa masuk sebagai <b>user</b>: lihat Ruang Akun dan data Meta, bikin dan ubah laporan. Sambung atau putus akun Meta tetap cuma admin.</p>
+    <form id="tmf" class="row" style="display:flex;gap:8px"><input type="email" id="tme" required placeholder="email@user.com" style="flex:1"><button class="pri">Tambah</button></form><div id="tml" style="display:grid;gap:6px"><div class="hint" style="margin:0">Memuat…</div></div></div>`;
+  h+=`<div class="acc"><div class="n">Sambungan Meta</div><p class="hint" style="margin:0">Angka IG, Facebook Page, dan Threads ditarik otomatis tiap jam oleh server.${ADM?' Pilih nama akun laporan untuk tiap sambungan supaya masuk ke Ruang Akun yang benar.':' Sambungan diatur oleh admin.'}</p>
+    `+(ADM?`<div class="addp">${['instagram','facebook','threads'].map(p=>`<button data-conn="${p}" ${SOC.cfg[p]||DEMO?'':'disabled title="Kunci app belum diisi di Vercel"'}>${logoS(PMAP[p],22)} + ${PNAME[p]}</button>`).join('')}</div>`:'');
   if(SOC.err)h+=`<div class="ai err">${esc(SOC.err)}</div>`;
   h+=`<div style="display:grid;gap:8px">`+(SOC.conns.length?SOC.conns.map(c=>{const k=PMAP[c.platform],s=lastStat(c.id);return `<div class="conn" style="--pc:${pOf(k).c}">${logoS(k,30)}<div class="u">${esc(c.username?'@'+c.username:c.name)}<small class="${c.last_error?'err':''}">${c.last_error?'Gagal tarik: '+esc(c.last_error):'Followers '+fmtN(s.fol)+' · ditarik '+(c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum')}</small></div>
-      <div class="row"><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan"><button data-sync="${esc(c.id)}">${ic('sync',16)} Tarik</button><button class="ghost" data-dis="${esc(c.id)}">Putuskan</button></div></div>`}).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada sambungan.':'Masuk dulu untuk melihat sambungan.'}</div>`)+`</div>`;
-  if(SOC.conns.length)h+=`<button id="bsyncall">${ic('sync')} Tarik semua sekarang</button>`;
+      ${ADM?`<div class="row"><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan"><button data-sync="${esc(c.id)}">${ic('sync',16)} Tarik</button><button class="ghost" data-dis="${esc(c.id)}">Putuskan</button></div>`:`<div class="hint" style="margin:0;grid-column:1/-1">Akun laporan: <b>${esc(akunOf(c))}</b></div>`}</div>`}).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada sambungan.':'Masuk dulu untuk melihat sambungan.'}</div>`)+`</div>`;
+  if(ADM&&SOC.conns.length)h+=`<button id="bsyncall">${ic('sync')} Tarik semua sekarang</button>`;
   h+=`</div>`;
   el.innerHTML=h;if(sb&&user)setSync(busy||tm?'busy':'ok');
   const lo=$('#blogout');if(lo)lo.onclick=async()=>{if(tm){clearTimeout(tm);await flush()}await sb.auth.signOut();location.reload()};
@@ -672,9 +692,17 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';
   el.querySelectorAll('[data-ca]').forEach(i=>i.onchange=()=>{CA[i.dataset.ca]=i.value.trim();save();toast('Disimpan.')});
   el.querySelectorAll('[data-sync]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Menarik…';try{await call('sync',{id:b.dataset.sync});await socLoad();toast('Angka terbaru sudah ditarik.')}catch(e){toast(String(e.message||e))}renderSet()});
   el.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Yakin putuskan?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Putuskan'},3000);return}try{await call('disconnect',{id:b.dataset.dis});await socLoad()}catch(e){toast(String(e.message||e))}});
-  const sa=$('#bsyncall');if(sa)sa.onclick=async()=>{sa.disabled=true;sa.textContent='Menarik semua…';try{await call('sync');await socLoad();toast('Semua sambungan sudah ditarik.')}catch(e){toast(String(e.message||e))}renderSet()}}
+  const sa=$('#bsyncall');if(sa)sa.onclick=async()=>{sa.disabled=true;sa.textContent='Menarik semua…';try{await call('sync');await socLoad();toast('Semua sambungan sudah ditarik.')}catch(e){toast(String(e.message||e))}renderSet()}
+  if(ROLE==='admin')loadTeam()}
 {const q=new URLSearchParams(location.search);if(q.get('social_ok')||q.get('social_err')){setTimeout(()=>{showTab('set');toast(q.get('social_ok')?PNAME[q.get('social_ok')]+' tersambung ('+(q.get('n')||1)+' akun).':q.get('social_err'))},300);history.replaceState(null,'',location.pathname)}
  else if(location.hash==='#pengaturan')setTimeout(()=>showTab('set'),300)}
+
+async function loadTeam(){const l=$('#tml'),f=$('#tmf');if(!l)return;
+  if(f)f.onsubmit=async e=>{e.preventDefault();const i=$('#tme'),b=f.querySelector('button');b.disabled=true;try{await call('addMember',{email:i.value.trim()});i.value='';toast('Anggota ditambahkan.');await loadTeam()}catch(er){toast(String(er.message||er))}b.disabled=false};
+  try{const j=await call('members');const m=j.members||[];if(!$('#tml'))return;
+    $('#tml').innerHTML=m.map(x=>`<div class="conn" style="padding:8px 12px"><div class="u" style="font-size:14px">${esc(x.email)}<small>${x.role==='admin'?'Admin':'User'}</small></div>${x.role==='admin'?'':`<button class="ghost" data-rm="${esc(x.email)}">Hapus</button>`}</div>`).join('')+(m.length<2?'<div class="hint" style="margin:0">Belum ada user. Tambahkan email di atas.</div>':'');
+    $('#tml').querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Yakin?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Hapus'},3000);return}try{await call('removeMember',{email:b.dataset.rm});toast('Anggota dihapus.');loadTeam()}catch(e){toast(String(e.message||e))}})}
+  catch(e){if($('#tml'))$('#tml').innerHTML=`<div class="ai err">${esc(String(e.message||e))}</div>`}}
 
 /* ---------- ambil angka postingan dari Meta ---------- */
 function metaPosts(pk,akun){const cs=SOC.conns.filter(c=>PMAP[c.platform]===pk);const ids=new Set(cs.map(c=>c.id));const mine=new Set(cs.filter(c=>nk(akunOf(c))===nk(akun)).map(c=>c.id));

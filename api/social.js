@@ -95,6 +95,27 @@ async function userFromRequest(req) {
   const u = await r.json();
   return u && u.id ? u : null;
 }
+
+/* ---- Tim: admin + user (tabel team_members & team_reports, lihat supabase/upgrade_v6.sql) ---- */
+const lc = (e) => String(e || '').trim().toLowerCase();
+async function teamOf(user) {
+  let rows;
+  try { rows = await rest('team_members?select=email,role,user_id', { method: 'GET' }) || []; }
+  catch (e) { throw new Error('Tabel tim belum dibuat. Jalankan supabase/upgrade_v6.sql di Supabase.'); }
+  let admin = rows.find(r => r.role === 'admin');
+  if (!admin) {
+    const own = await rest('social_connections?select=owner_id&order=created_at.asc&limit=1', { method: 'GET' }) || [];
+    const cand = own[0] ? own[0].owner_id : user.id;
+    if (cand !== user.id) return { role: 'none', adminId: null, adminEmail: '' };
+    admin = { email: lc(user.email), role: 'admin', user_id: user.id };
+    await upsert('team_members', 'email', [admin]);
+  }
+  const me = lc(user.email);
+  let role = 'none';
+  if (admin.user_id === user.id || lc(admin.email) === me) role = 'admin';
+  else if (rows.some(r => r.role === 'user' && lc(r.email) === me)) role = 'user';
+  return { role, adminId: admin.user_id, adminEmail: admin.email };
+}
 async function saveConnection(row) { await upsert('social_connections', 'owner_id,platform,ext_id', row); }
 /* ---------- HTTP helper ---------- */
 async function getJSON(url, opts) {
@@ -307,7 +328,48 @@ export default async function handler(req, res) {
     const cfg = configured();
     const user = await userFromRequest(req);
     if (!user) return res.status(401).json({ error: 'Belum masuk' });
-    const mine = '&owner_id=eq.' + user.id;
+    const team = await teamOf(user);
+    if (body.action === 'me') return res.status(200).json({ role: team.role, email: user.email, adminEmail: team.role === 'none' ? '' : team.adminEmail });
+    if (team.role === 'none') return res.status(403).json({ error: 'Email ini belum didaftarkan admin.' });
+    const isAdmin = team.role === 'admin';
+    const ADMIN_ONLY = ['start', 'sync', 'disconnect', 'members', 'addMember', 'removeMember'];
+    if (!isAdmin && ADMIN_ONLY.includes(body.action)) return res.status(403).json({ error: 'Hanya admin yang bisa melakukan ini.' });
+    const mine = '&owner_id=eq.' + team.adminId;
+
+    /* ---- Tim: anggota ---- */
+    if (body.action === 'members') {
+      const rows = await rest('team_members?select=email,role,added_at&order=added_at', { method: 'GET' });
+      return res.status(200).json({ members: rows || [] });
+    }
+    if (body.action === 'addMember') {
+      const em = lc(body.email);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return res.status(400).json({ error: 'Email tidak valid' });
+      if (em === lc(team.adminEmail)) return res.status(400).json({ error: 'Itu email admin' });
+      await upsert('team_members', 'email', [{ email: em, role: 'user' }]);
+      return res.status(200).json({ ok: true });
+    }
+    if (body.action === 'removeMember') {
+      await rest('team_members?role=eq.user&email=eq.' + encodeURIComponent(lc(body.email)), { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+      return res.status(200).json({ ok: true });
+    }
+
+    /* ---- Tim: laporan bersama ---- */
+    if (body.action === 'reports') {
+      const rows = await rest('team_reports?select=id,data,deleted,updated_by,updated_at&order=updated_at', { method: 'GET' });
+      return res.status(200).json({ reports: rows || [] });
+    }
+    if (body.action === 'saveReports') {
+      const list = Array.isArray(body.reports) ? body.reports.slice(0, 50) : [];
+      const meta = list.find(r => r && r.id === '__meta');
+      if (meta && !isAdmin) {
+        const cur = (await rest('team_reports?select=data&id=eq.__meta', { method: 'GET' }) || [])[0];
+        meta.data = Object.assign({}, meta.data, { connAkun: cur && cur.data ? cur.data.connAkun || {} : {} });
+      }
+      const rows = list.filter(r => r && typeof r.id === 'string' && r.id.length < 80 && r.data && typeof r.data === 'object')
+        .map(r => ({ id: r.id, data: r.data, deleted: !!r.deleted, updated_by: lc(user.email), updated_at: new Date().toISOString() }));
+      if (rows.length) await upsert('team_reports', 'id', rows);
+      return res.status(200).json({ ok: true, n: rows.length });
+    }
 
     /* ---- 2) Mulai sambung: kirim balik URL login platform ---- */
     if (body.action === 'start') {
