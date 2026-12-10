@@ -106,3 +106,6 @@ button.acc{text-align:left;font-weight:400;width:100%;justify-content:stretch}
 .conn2 .tag{font-size:11.5px;font-weight:700;color:var(--ink);background:#efe4c8;border-radius:99px;padding:3px 9px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conn2 .chev{color:var(--mute);transition:transform .2s}.conn2[open] .chev{transform:rotate(90deg)}
 .conn2 .more{display:grid;gap:8px;padding:0 12px 12px}.conn2 .more input{padding:8px 12px;font-size:14px}.conn2 .row{display:flex;gap:8px}.conn2 .row button{flex:1;min-height:38px;font-size:13px}
+.addbig{width:100%;min-height:50px;font-size:16px;justify-content:center}
+.acc .n .cnt{font-size:13px;background:var(--gold2,#c9a54a);color:#fff;border-radius:99px;padding:1px 9px;margin-left:6px;vertical-align:middle}
+.tips{display:grid;gap:4px;font-size:13px;color:var(--mute);background:#fbf6ea;border:1.5px dashed var(--line);border-radius:14px;padding:10px 12px}.tips b{color:var(--ink)}
