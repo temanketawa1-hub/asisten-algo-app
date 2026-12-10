@@ -1,0 +1,214 @@
+/* ================= Asisten Algo: akun, sinkron Supabase, Ruang Akun, Atur ================= */
+const CFG=window.ALGO_CONFIG||{};const DEMO=/[?&]demo=1/.test(location.search)&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+let sb=null,user=null,hub={},chan=null,NOTES={},CA={};
+const SOC={conns:[],daily:[],posts:[],err:'',loading:false,cfg:CFG.social||{}};
+try{if(!DEMO&&CFG.supabaseUrl&&CFG.supabaseKey&&window.supabase)sb=window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})}catch{sb=null}
+const PMAP={instagram:'ig',facebook:'fb',threads:'th'},PNAME={instagram:'Instagram',facebook:'Facebook Page',threads:'Threads'};
+const pOf=k=>P.find(p=>p.k===k);
+const ICO={plus:'<path d="M12 5v14M5 12h14"/>',ext:'<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/>',back:'<path d="M15 18l-6-6 6-6"/>',sync:'<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/>',x:'<path d="M18 6L6 18M6 6l12 12"/>'};
+const ic=(n,s)=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"${s?` style="width:${s}px;height:${s}px"`:''}>${ICO[n]}</svg>`;
+const logoS=(k,s)=>LOGO[k].replace('class="logo"',`class="logo" style="width:${s}px;height:${s}px"`);
+const nk=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const fmtN=v=>v==null||v===''?'—':Number(v).toLocaleString('id-ID');
+let tst=null;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tst);tst=setTimeout(()=>t.hidden=true,2600)}
+
+/* ---------- tab ---------- */
+let tab='lap';
+function showTab(t){tab=t;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+  $('#vLap').hidden=t!=='lap';$('#vAkun').hidden=t!=='akun';$('#vSet').hidden=t!=='set';document.querySelector('.dock').style.visibility=t==='lap'?'':'hidden';
+  if(t==='akun')renderAkun();if(t==='set')renderSet();window.scrollTo({top:0})}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+
+/* ---------- menu laporan ---------- */
+const menu=$('#menu');$('#bmenu').onclick=e=>{e.stopPropagation();menu.hidden=!menu.hidden};
+document.addEventListener('click',e=>{if(!menu.hidden&&!menu.contains(e.target))menu.hidden=true});
+$('#bren').onclick=()=>{menu.hidden=true;$('#rname').focus();$('#rname').select()};
+$('#bdup').onclick=()=>{menu.hidden=true;const c=JSON.parse(JSON.stringify(cur));c.id=uid();c.nama=(cur.nama||'Laporan')+' (salinan)';c.updated=Date.now();c.items.forEach(it=>it.id=uid());reps.push(c);cur=c;renderPosts();save();toast('Laporan diduplikat.')};
+
+/* ---------- simpan ke tim (lewat /api/social: team_reports) ---------- */
+function setSync(s,txt){const p=$('#sync');if(!p)return;p.className='pill '+(s||'');p.textContent=txt||({ok:'Tersimpan di tim',busy:'Menyimpan…',err:'Gagal simpan, dicoba lagi',local:'Tersimpan di browser ini',ro:'Belum masuk'}[s]||'')}
+let tm=null,busy=false,again=false,ROLE='',sent={},polling=null;
+const sig=o=>JSON.stringify(o);const filled=r=>r&&r.items&&r.items.some(i=>i.akun||i.judul);
+function save(){try{localStorage.setItem(LS,JSON.stringify(reps));localStorage.setItem(LS+'-x',JSON.stringify({NOTES,CA}))}catch{}
+  if(sb&&user&&ROLE){setSync('busy');clearTimeout(tm);tm=setTimeout(flush,900)}else setSync(DEMO?'local':(sb?'ro':'local'),DEMO?'Mode contoh, tidak tersimpan ke akun':'')}
+async function flush(){if(busy){again=true;return}busy=true;tm=null;
+  try{const out=[],ids=new Set();
+    for(const r of reps){ids.add(r.id);const j=sig(r);if(sent[r.id]!==j&&(filled(r)||sent[r.id]))out.push({id:r.id,data:r})}
+    for(const id in sent)if(id!=='__meta'&&sent[id]!=='DEL'&&!ids.has(id))out.push({id,data:{id},deleted:true});
+    const m={notes:NOTES,connAkun:CA};if(sent.__meta!==sig(m))out.push({id:'__meta',data:m});
+    if(out.length){await call('saveReports',{reports:out});for(const o of out)sent[o.id]=o.deleted?'DEL':sig(o.data)}
+    setSync('ok')}
+  catch(e){setSync('err');setTimeout(()=>save(),8000)}
+  busy=false;if(again){again=false;flush()}}
+function start(list){reps=list.length?list:[newRep()];const keep=cur&&reps.find(r=>r.id===cur.id);cur=keep||[...reps].sort((a,b)=>(b.updated||0)-(a.updated||0))[0];renderPosts()}
+let local=[];try{local=JSON.parse(localStorage.getItem(LS)||'[]')}catch{}
+try{const x=JSON.parse(localStorage.getItem(LS+'-x')||'{}');NOTES=x.NOTES||{};CA=x.CA||{}}catch{}
+start(local);
+async function pull(first,old){const j=await call('reports');const rows=j.reports||[];
+  if(!first&&(busy||tm))return;const ae=document.activeElement;if(!first&&ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;
+  let meta=null;const remote=new Map(),del=new Set();
+  for(const row of rows){if(row.id==='__meta'){meta=row.data||{};continue}if(row.deleted){del.add(row.id);continue}if(row.data&&row.data.id)remote.set(row.id,row.data)}
+  let mine=reps;if(first){mine=local.slice();if(old&&!rows.length){mine=mine.concat((old.reports||[]).filter(r=>r&&r.id));NOTES=Object.assign({},old.notes||{},NOTES);CA=Object.assign({},old.connAkun||{},CA)}}
+  const before=sig(reps),byId=new Map();let push=false;
+  for(const[id,d]of remote){byId.set(id,d)}
+  for(const l of mine){if(del.has(l.id))continue;const r=byId.get(l.id),dirty=sent[l.id]!==sig(l);
+    if(!r){if(sent[l.id]===undefined&&(filled(l)||!first)){byId.set(l.id,l);if(filled(l))push=true}}
+    else if(dirty&&(l.updated||0)>(r.updated||0)){byId.set(l.id,l);push=true}}
+  for(const[id,d]of remote)if(byId.get(id)===d)sent[id]=sig(d);for(const id of del)sent[id]='DEL';
+  if(meta){const mDirty=sent.__meta!==undefined&&sent.__meta!==sig({notes:NOTES,connAkun:CA});
+    if(first){NOTES=Object.assign({},NOTES,meta.notes||{});CA=Object.assign({},CA,meta.connAkun||{})}else if(!mDirty){NOTES=meta.notes||{};CA=meta.connAkun||{}}
+    sent.__meta=sig(meta);if(first&&sig({notes:NOTES,connAkun:CA})!==sent.__meta)push=true}
+  else if(first&&(Object.keys(NOTES).length||Object.keys(CA).length))push=true;
+  const list=[...byId.values()];if(first||sig(list)!==before){start(list);if(tab==='akun'&&!first)renderAkun()}
+  if(push)save();else setSync('ok')}
+async function loadHub(){gate('Memeriksa akun…');let me;
+  try{me=await call('me')}catch(e){gate('Gagal memeriksa akun: '+esc(String(e.message||e)),true,true);return}
+  ROLE=me.role;if(ROLE==='none'){gate('Email <b>'+esc(user.email||'')+'</b> belum didaftarkan. Minta admin menambahkan email ini di menu <b>Atur</b>, lalu muat ulang halaman ini.',true,true);return}
+  leaveLogin();setSync('busy','Memuat data tim…');
+  try{let old=null;if(ROLE==='admin'){const {data}=await sb.from('hub_state').select('data').eq('owner_id',user.id).maybeSingle();old=data&&data.data&&data.data.rekap||null}
+    await pull(true,old)}catch(e){setSync('err','Gagal memuat: '+String(e.message||e))}
+  clearInterval(polling);polling=setInterval(()=>{if(!document.hidden)pull(false).catch(()=>{})},30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ROLE)pull(false).catch(()=>{})});
+  socLoad();renderSet()}
+
+/* ---------- login ---------- */
+function renderLogin(sent,email){$('#vLogin').hidden=false;['#vLap','#vAkun','#vSet'].forEach(s=>$(s).hidden=true);document.querySelector('.tabs').style.display='none';document.querySelector('.dock').style.visibility='hidden';
+  $('#vLogin').innerHTML=`<div class="wrap1"><div class="acc login"><div class="n" style="font-size:22px">Masuk ke Asisten Algo</div>`+(sent?`<p class="hint">Link masuk sudah dikirim ke <b>${esc(email)}</b>. Buka email itu <b>di browser ini</b> lalu ketuk linknya.</p><button id="lgback">Pakai email lain</button>`:
+  `<p class="hint">Pakai email yang sudah didaftarkan admin. Tanpa password, kami kirim link sekali pakai.</p><form id="lgf" style="display:grid;gap:10px"><input type="email" id="lge" required placeholder="nama@email.com" autocomplete="email"><button class="pri">Kirim link masuk</button></form>`)+`</div></div>`;
+  const f=$('#lgf');if(f)f.onsubmit=async e=>{e.preventDefault();const em=$('#lge').value.trim(),b=f.querySelector('button');b.disabled=true;b.textContent='Mengirim…';
+    const {error}=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname}});if(error){b.disabled=false;b.textContent='Kirim link masuk';toast('Gagal kirim: '+error.message);return}renderLogin(true,em)};
+  const bb=$('#lgback');if(bb)bb.onclick=()=>renderLogin()}
+function leaveLogin(){$('#vLogin').hidden=true;document.querySelector('.tabs').style.display='';document.querySelector('.dock').style.visibility='';showTab(tab)}
+function gate(msg,btn,out){$('#vLogin').hidden=false;['#vLap','#vAkun','#vSet'].forEach(s=>$(s).hidden=true);document.querySelector('.tabs').style.display='none';document.querySelector('.dock').style.visibility='hidden';
+  $('#vLogin').innerHTML=`<div class="wrap1"><div class="acc login"><div class="n" style="font-size:22px">Asisten Algo</div><p class="hint">${msg}</p>${btn?'<button class="pri" id="gtr">Muat ulang</button>':''}${out?'<button class="ghost" id="gto">Keluar, pakai email lain</button>':''}</div></div>`;const r=$('#gtr');if(r)r.onclick=()=>location.reload();const o=$('#gto');if(o)o.onclick=async()=>{await sb.auth.signOut();location.reload()}}
+gate('Memeriksa akun…');
+(async()=>{if(DEMO){leaveLogin();save();socLoad();renderSet();return}
+  if(!sb){gate('Tidak bisa terhubung ke server. Cek internet, lalu muat ulang. Aplikasi ini hanya bisa dipakai setelah masuk.',true);return}
+  const {data}=await sb.auth.getSession();const u=data&&data.session?data.session.user:null;
+  sb.auth.onAuthStateChange((ev,s)=>{const nu=s?s.user:null;if(nu&&(!user||user.id!==nu.id)){user=nu;loadHub()}if(!nu&&user){user=null;ROLE='';renderLogin()}});
+  if(u){user=u;loadHub()}else renderLogin()})();
+
+/* ---------- data medsos lewat /api/social ---------- */
+async function call(action,extra){if(DEMO)return demoCall(action,extra);
+  const {data}=await sb.auth.getSession();const tok=data&&data.session?data.session.access_token:'';
+  const r=await fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tok},body:JSON.stringify(Object.assign({action},extra||{}))});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}
+async function socLoad(){if(!(DEMO||(sb&&user)))return;SOC.loading=true;
+  try{const a=await call('list');SOC.conns=a.connections||[];if(a.configured)SOC.cfg=a.configured;const b=await call('stats',{days:90});SOC.daily=b.daily||[];SOC.posts=b.posts||[];SOC.err=''}
+  catch(e){SOC.err=String(e.message||e)}SOC.loading=false;if(tab==='akun')renderAkun();if(tab==='set')renderSet()}
+function hubAccName(cid){const m=hub.socialMap&&hub.socialMap[cid];const a=m&&(hub.accounts||[]).find(x=>x.id===m);return a?a.name:''}
+const akunOf=c=>CA[c.id]||hubAccName(c.id)||c.name||c.username||'Tanpa nama';
+function lastStat(cid){const d=SOC.daily.filter(x=>x.conn_id===cid).sort((a,b)=>a.day<b.day?-1:1);const l=d[d.length-1];
+  const ago=new Date(Date.now()-7*864e5).toISOString().slice(0,10);const old=[...d].reverse().find(x=>x.day<=ago)||d[0];
+  return{last:l,fol:l?l.followers:null,d7:l&&old&&old!==l&&l.followers!=null&&old.followers!=null?l.followers-old.followers:null,m:(l&&l.metrics)||{}}}
+const postMetric=(pk,m)=>{m=m||{};if(pk==='ig')return{views:m.views,likes:m.likes,comments:m.comments,share:m.shares,save:m.saved};
+  if(pk==='fb')return{views:m.views,likes:m.likes,comments:m.comments,share:m.shares};return{views:m.views,likes:m.likes,comments:m.replies,repost:m.reposts,share:m.shares}};
+const profUrl=c=>c.platform==='instagram'?'https://www.instagram.com/'+(c.username||''):c.platform==='threads'?'https://www.threads.net/@'+(c.username||''):'https://www.facebook.com/'+(c.username||c.ext_id);
+
+/* ---------- Ruang Akun ---------- */
+let openAcc=null;
+function groups(){const G=new Map();const g=n=>{const k=nk(n);if(!G.has(k))G.set(k,{name:n,conns:[],items:[]});return G.get(k)};
+  SOC.conns.forEach(c=>g(akunOf(c)).conns.push(c));
+  reps.forEach(r=>r.items.forEach(it=>{if(it.akun)g(it.akun).items.push({it,r})}));
+  return [...G.values()].map(x=>{let fol=0,hasF=false,d7=0,v28=0;x.conns.forEach(c=>{const s=lastStat(c.id);if(s.fol!=null){fol+=s.fol;hasF=true}if(s.d7)d7+=s.d7;v28+=Number(s.m.views||0)});
+    const rv={};let rvT=0;x.items.forEach(({it})=>P.forEach(p=>{const d=it.p[p.k];if(d&&!d.blok){const v=num(d.views);rv[p.k]=(rv[p.k]||0)+v;rvT+=v}}));
+    const plat=new Set(x.conns.map(c=>PMAP[c.platform]));x.items.forEach(({it})=>P.forEach(p=>{const d=it.p[p.k];if(d&&(d.link||d.views))plat.add(p.k)}));
+    return Object.assign(x,{fol:hasF?fol:null,d7,v28,rv,rvT,plat,nPost:x.items.length})}).sort((a,b)=>(b.v28+b.rvT)-(a.v28+a.rvT))}
+const COLS=['#2e7d6b','#9a6b1f','#7a3e8a','#2f5f9e','#a5483a','#4b6b2a'];
+const avatar=(x,i,s)=>{const img=x.conns.find(c=>c.avatar_url);const ini=x.name.replace(/[^A-Za-z ]/g,'').split(/\s+|(?=[A-Z])/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+  return `<div class="av" style="background:${COLS[i%COLS.length]}${s?`;width:${s}px;height:${s}px;font-size:${Math.round(s/2.8)}px`:''}">${img?`<img src="${esc(img.avatar_url)}" alt="">`:esc(ini)}</div>`};
+function renderAkun(){const el=$('#vAkun');const G=groups();
+  if(openAcc){const i=G.findIndex(x=>nk(x.name)===openAcc);if(i>=0)return renderDetail(G[i],i);openAcc=null}
+  const tf=G.reduce((a,x)=>a+(x.fol||0),0),tv=G.reduce((a,x)=>a+x.v28,0),tr=G.reduce((a,x)=>a+x.rvT,0);
+  let h=`<div class="wrap1">`;
+  if(DEMO)h+=`<div class="ai done" style="margin-bottom:10px">Mode contoh: angka di bawah cuma contoh, bukan data asli.</div>`;
+  h+=`<div class="sec">Ringkasan semua akun</div><div class="acc"><div class="st3"><div><b>${fmtN(tf)}</b><span>followers (Meta)</span></div><div><b>${fmtN(tv)}</b><span>views 28 hari (Meta)</span></div><div><b>${fmtN(tr)}</b><span>views di laporan</span></div></div>`+
+    (G[0]?`<div style="font-size:14px;color:var(--ink)">🏆 Akun terkuat: <b>${esc(G[0].name)}</b></div>`:'')+
+    (SOC.err?`<div class="ai err">Data Meta belum bisa diambil: ${esc(SOC.err)}</div>`:'')+(SOC.loading?`<div class="ai busy">Mengambil data Meta…</div>`:'')+`</div>`;
+  h+=`<div class="sec">Akun yang dikelola</div>`;
+  if(!G.length)h+=`<div class="empty2">Belum ada akun. Sambungkan Instagram, Facebook Page, atau Threads di tab Atur, atau isi nama akun di laporan.</div>`;
+  G.forEach((x,i)=>{h+=`<button class="acc" data-acc="${esc(nk(x.name))}"><div class="h">${avatar(x,i)}<div><div class="n">${esc(x.name)}</div><div class="s">${x.conns.length} sambungan Meta · ${x.nPost} postingan di laporan</div></div><span class="chev">›</span></div>
+    <div class="lg">${P.map(p=>`<span class="${x.plat.has(p.k)?'':'off'}">${logoS(p.k,26)}</span>`).join('')}</div>
+    <div class="st3"><div><b>${fmtN(x.fol)}</b><span>followers ${x.d7?`<span class="${x.d7>0?'up':'dn'}">${x.d7>0?'+':''}${fmtN(x.d7)}</span>`:''}</span></div><div><b>${fmtN(x.v28||null)}</b><span>views 28 hari</span></div><div><b>${fmtN(x.rvT)}</b><span>views laporan</span></div></div></button>`});
+  el.innerHTML=h+`<p class="ver">Asisten Algo v1</p></div>`;
+  el.querySelectorAll('[data-acc]').forEach(b=>b.onclick=()=>{openAcc=b.dataset.acc;renderAkun();window.scrollTo({top:0})})}
+function renderDetail(x,i){const el=$('#vAkun');const v28=x.v28;
+  let h=`<div class="dh"><button class="ib" id="accback" aria-label="Kembali">${ic('back')}</button>${avatar(x,i,44)}<div><div class="n">${esc(x.name)}</div><div style="font-size:13px;opacity:.8">${x.nPost} postingan di laporan</div></div></div><div class="wrap1">`;
+  h+=`<div class="acc"><div class="st3"><div><b>${fmtN(x.fol)}</b><span>followers ${x.d7?`<span class="${x.d7>0?'up':'dn'}">${x.d7>0?'+':''}${fmtN(x.d7)}</span>`:''}</span></div><div><b>${fmtN(v28||null)}</b><span>views 28 hari</span></div><div><b>${fmtN(x.rvT)}</b><span>views laporan</span></div></div></div>`;
+  h+=`<div class="sec">Profil & followers</div><div style="display:grid;gap:8px">`;
+  x.conns.forEach(c=>{const k=PMAP[c.platform],p=pOf(k),s=lastStat(c.id);h+=`<a class="prow" style="--pc:${p.c}" href="${esc(profUrl(c))}" target="_blank" rel="noopener">${logoS(k,30)}<div class="u">${PNAME[c.platform]}<small>${esc(c.username?'@'+c.username:c.name)}${c.last_error?' · gagal tarik':''}</small></div><div class="f">${fmtN(s.fol)}<small class="${s.d7>0?'up':s.d7<0?'dn':''}">${s.d7?(s.d7>0?'+':'')+fmtN(s.d7)+' / 7 hari':'followers'}</small></div><span style="color:var(--mute)">${ic('ext',16)}</span></a>`});
+  P.filter(p=>!x.conns.some(c=>PMAP[c.platform]===p.k)&&x.plat.has(p.k)).forEach(p=>{h+=`<div class="prow" style="--pc:${p.c}">${logoS(p.k,30)}<div class="u">${p.l}<small>Belum tersambung otomatis, angka dari laporan</small></div><div class="f">${fmtN(x.rv[p.k]||0)}<small>views laporan</small></div></div>`});
+  if(!x.conns.length)h+=`<div class="empty2">Akun ini belum tersambung ke Meta. Buka tab Atur untuk menyambungkan, lalu pilih nama akun ini di sambungannya.</div>`;
+  h+=`</div>`;
+  const pv={};x.conns.forEach(c=>{pv[PMAP[c.platform]]=(pv[PMAP[c.platform]]||0)+Number(lastStat(c.id).m.views||0)});
+  const bars=P.map(p=>({p,v:Math.max(pv[p.k]||0,x.rv[p.k]||0),src:pv[p.k]?'Meta 28 hari':'laporan'})).filter(b=>b.v>0).sort((a,b)=>b.v-a.v);const mx=bars[0]?bars[0].v:1;
+  if(bars.length)h+=`<div class="sec">Views per platform</div><div class="acc" style="gap:12px">${bars.map(b=>`<div class="brow">${logoS(b.p.k,24)}<div class="bar"><i style="width:${Math.round(b.v/mx*100)}%;background:${b.p.c}"></i></div><span>${fmtN(b.v)}</span></div>`).join('')}<div class="s" style="font-size:12px;color:var(--mute)">IG, FB, Threads dari Meta (28 hari) kalau tersambung, platform lain dari laporan.</div></div>`;
+  const ids=new Set(x.conns.map(c=>c.id));const mp=SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=x.conns.find(c=>c.id===p.conn_id);return{k:PMAP[c.platform],t:p.caption||'(tanpa caption)',sub:(p.posted_at||'').slice(0,10),v:Number((p.metrics||{}).views||0),url:p.permalink}});
+  const rp=x.items.map(({it,r})=>({k:null,t:it.judul||'(tanpa judul)',sub:r.nama,v:P.reduce((a,p)=>a+(it.p[p.k]&&!it.p[p.k].blok?num(it.p[p.k].views):0),0)}));
+  const top=(mp.length?mp:rp).sort((a,b)=>b.v-a.v).slice(0,5);
+  if(top.length)h+=`<div class="sec">Postingan terbaik ${mp.length?'(Meta)':'(laporan)'}</div><div style="display:grid;gap:8px">${top.map((t,j)=>`<${t.url?`a href="${esc(t.url)}" target="_blank" rel="noopener"`:'div'} class="post2"><div class="rk">${j+1}</div>${t.k?logoS(t.k,22):''}<div class="t">${esc(t.t)}<small>${esc(t.sub)}</small></div><div class="v">${fmtN(t.v)}<small>views</small></div></${t.url?'a':'div'}>`).join('')}</div>`;
+  h+=`<div class="sec">Catatan</div><textarea class="note" id="accnote" placeholder="Misal: siapa yang pegang akun, jadwal posting, akun yang lagi diblokir…">${esc(NOTES[nk(x.name)]||'')}</textarea></div>`;
+  el.innerHTML=h;$('#accback').onclick=()=>{openAcc=null;renderAkun()};
+  $('#accnote').oninput=e=>{NOTES[nk(x.name)]=e.target.value;save()}}
+
+/* ---------- Atur ---------- */
+function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE==='admin'||DEMO;
+  h+=`<div class="acc"><div class="n">Akun</div>`;
+  if(DEMO)h+=`<p class="hint" style="margin:0">Mode contoh. Buka tanpa <b>?demo=1</b> untuk masuk dengan akun asli.</p>`;
+  else if(!sb)h+=`<p class="hint" style="margin:0">Belum tersambung ke server, data cuma tersimpan di browser ini. Cek /api/health di Vercel.</p>`;
+  else if(user)h+=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="hint" style="margin:0">Masuk sebagai <b>${esc(user.email||'')}</b> · ${ROLE==='admin'?'Admin':'User'}</span><span id="sync" class="pill"></span><button class="ghost" id="blogout" style="margin-left:auto">Keluar</button></div>`;
+  h+=`</div>`;
+  if(ROLE==='admin')h+=`<div class="acc"><div class="n">Anggota tim</div><p class="hint" style="margin:0">Orang yang emailnya ada di sini bisa masuk sebagai <b>user</b>: lihat Ruang Akun dan data Meta, bikin dan ubah laporan. Sambung atau putus akun Meta tetap cuma admin.</p>
+    <form id="tmf" class="row" style="display:flex;gap:8px"><input type="email" id="tme" required placeholder="email@user.com" style="flex:1"><button class="pri">Tambah</button></form><div id="tml" style="display:grid;gap:6px"><div class="hint" style="margin:0">Memuat…</div></div></div>`;
+  h+=`<div class="acc"><div class="n">Sambungan Meta</div><p class="hint" style="margin:0">Angka IG, Facebook Page, dan Threads ditarik otomatis tiap jam oleh server.${ADM?' Pilih nama akun laporan untuk tiap sambungan supaya masuk ke Ruang Akun yang benar.':' Sambungan diatur oleh admin.'}</p>
+    `+(ADM?`<div class="addp">${['instagram','facebook','threads'].map(p=>`<button data-conn="${p}" ${SOC.cfg[p]||DEMO?'':'disabled title="Kunci app belum diisi di Vercel"'}>${logoS(PMAP[p],22)} + ${PNAME[p]}</button>`).join('')}</div>`:'');
+  if(SOC.err)h+=`<div class="ai err">${esc(SOC.err)}</div>`;
+  h+=`<div style="display:grid;gap:8px">`+(SOC.conns.length?SOC.conns.map(c=>{const k=PMAP[c.platform],s=lastStat(c.id);return `<div class="conn" style="--pc:${pOf(k).c}">${logoS(k,30)}<div class="u">${esc(c.username?'@'+c.username:c.name)}<small class="${c.last_error?'err':''}">${c.last_error?'Gagal tarik: '+esc(c.last_error):'Followers '+fmtN(s.fol)+' · ditarik '+(c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum')}</small></div>
+      ${ADM?`<div class="row"><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan"><button data-sync="${esc(c.id)}">${ic('sync',16)} Tarik</button><button class="ghost" data-dis="${esc(c.id)}">Putuskan</button></div>`:`<div class="hint" style="margin:0;grid-column:1/-1">Akun laporan: <b>${esc(akunOf(c))}</b></div>`}</div>`}).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada sambungan.':'Masuk dulu untuk melihat sambungan.'}</div>`)+`</div>`;
+  if(ADM&&SOC.conns.length)h+=`<button id="bsyncall">${ic('sync')} Tarik semua sekarang</button>`;
+  h+=`</div>`;
+  el.innerHTML=h;if(sb&&user)setSync(busy||tm?'busy':'ok');
+  const lo=$('#blogout');if(lo)lo.onclick=async()=>{if(tm){clearTimeout(tm);await flush()}await sb.auth.signOut();location.reload()};
+  el.querySelectorAll('[data-conn]').forEach(b=>b.onclick=async()=>{if(DEMO)return toast('Mode contoh: tidak menyambung beneran.');b.disabled=true;try{const j=await call('start',{platform:b.dataset.conn});location.href=j.url}catch(e){b.disabled=false;toast(String(e.message||e))}});
+  el.querySelectorAll('[data-ca]').forEach(i=>i.onchange=()=>{CA[i.dataset.ca]=i.value.trim();save();toast('Disimpan.')});
+  el.querySelectorAll('[data-sync]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Menarik…';try{await call('sync',{id:b.dataset.sync});await socLoad();toast('Angka terbaru sudah ditarik.')}catch(e){toast(String(e.message||e))}renderSet()});
+  el.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Yakin putuskan?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Putuskan'},3000);return}try{await call('disconnect',{id:b.dataset.dis});await socLoad()}catch(e){toast(String(e.message||e))}});
+  const sa=$('#bsyncall');if(sa)sa.onclick=async()=>{sa.disabled=true;sa.textContent='Menarik semua…';try{await call('sync');await socLoad();toast('Semua sambungan sudah ditarik.')}catch(e){toast(String(e.message||e))}renderSet()}
+  if(ROLE==='admin')loadTeam()}
+{const q=new URLSearchParams(location.search);if(q.get('social_ok')||q.get('social_err')){setTimeout(()=>{showTab('set');toast(q.get('social_ok')?PNAME[q.get('social_ok')]+' tersambung ('+(q.get('n')||1)+' akun).':q.get('social_err'))},300);history.replaceState(null,'',location.pathname)}
+ else if(location.hash==='#pengaturan')setTimeout(()=>showTab('set'),300)}
+
+async function loadTeam(){const l=$('#tml'),f=$('#tmf');if(!l)return;
+  if(f)f.onsubmit=async e=>{e.preventDefault();const i=$('#tme'),b=f.querySelector('button');b.disabled=true;try{await call('addMember',{email:i.value.trim()});i.value='';toast('Anggota ditambahkan.');await loadTeam()}catch(er){toast(String(er.message||er))}b.disabled=false};
+  try{const j=await call('members');const m=j.members||[];if(!$('#tml'))return;
+    $('#tml').innerHTML=m.map(x=>`<div class="conn" style="padding:8px 12px"><div class="u" style="font-size:14px">${esc(x.email)}<small>${x.role==='admin'?'Admin':'User'}</small></div>${x.role==='admin'?'':`<button class="ghost" data-rm="${esc(x.email)}">Hapus</button>`}</div>`).join('')+(m.length<2?'<div class="hint" style="margin:0">Belum ada user. Tambahkan email di atas.</div>':'');
+    $('#tml').querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Yakin?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Hapus'},3000);return}try{await call('removeMember',{email:b.dataset.rm});toast('Anggota dihapus.');loadTeam()}catch(e){toast(String(e.message||e))}})}
+  catch(e){if($('#tml'))$('#tml').innerHTML=`<div class="ai err">${esc(String(e.message||e))}</div>`}}
+
+/* ---------- ambil angka postingan dari Meta ---------- */
+function metaPosts(pk,akun){const cs=SOC.conns.filter(c=>PMAP[c.platform]===pk);const ids=new Set(cs.map(c=>c.id));const mine=new Set(cs.filter(c=>nk(akunOf(c))===nk(akun)).map(c=>c.id));
+  return SOC.posts.filter(p=>ids.has(p.conn_id)).sort((a,b)=>(mine.has(b.conn_id)-mine.has(a.conn_id))||((b.posted_at||'')>(a.posted_at||'')?1:-1))}
+function fillMeta(it,pk,p){setP(it,pk,'link',p.permalink||'');const m=postMetric(pk,p.metrics);let n=0;for(const k of pOf(pk).m)if(m[k]!=null){setP(it,pk,k,Number(m[k]).toLocaleString('id-ID'));n++}return n}
+function openPick(c0,pk){const ci=c0.dataset.i,it=cur.items[+ci];const c={dataset:{i:ci}},list=metaPosts(pk,it.akun),p=pOf(pk);
+  const md=$('#pick');md.hidden=false;
+  md.innerHTML=`<div class="sheet"><h3>${logoS(pk,26)} Pilih postingan ${esc(p.l)}<button class="ghost x" id="pkx" aria-label="Tutup">${ic('x')}</button></h3>`+
+   (list.length?list.slice(0,40).map((q,j)=>{const m=postMetric(pk,q.metrics),cn=SOC.conns.find(x=>x.id===q.conn_id);return `<button class="pk" data-j="${j}">${q.thumb?`<img src="${esc(q.thumb)}" alt="" loading="lazy">`:'<span class="ph0"></span>'}<span class="t"><b>${esc(q.caption||'(tanpa caption)')}</b><small>${esc(cn?akunOf(cn):'')} · ${esc((q.posted_at||'').slice(0,10))} · ${fmtN(m.views)} views · ${fmtN(m.likes)} likes</small></span></button>`}).join(''):
+   `<p class="hint">${SOC.loading?'Masih mengambil data Meta…':sb&&user||DEMO?'Belum ada postingan '+esc(p.l)+' dari Meta. Sambungkan akunnya di tab Atur.':'Masuk dulu untuk memakai data Meta.'}</p>`)+`</div>`;
+  const close=()=>{md.hidden=true;md.innerHTML=''};$('#pkx').onclick=close;md.onclick=e=>{if(e.target===md)close()};
+  md.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{const q=list[+b.dataset.j];const n=fillMeta(it,pk,q);pOf(pk).m.forEach(k=>fresh.add(c.dataset.i+':'+pk+':'+k));changed();close();const nc=rerenderCard($('#posts').querySelector(`.post[data-i="${ci}"]`),`Selesai. ${n} angka ${p.l} diisi dari Meta.`);st(nc.querySelector('.ai'),'done')})}
+const igCode=u=>(String(u).match(/instagram\.com\/(?:[^/]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)||[])[1];
+const thCode=u=>(String(u).match(/threads\.(?:net|com)\/@[^/]+\/post\/([A-Za-z0-9_-]+)/)||[])[1];
+function autoMeta(i,pk,link){if(!SOC.posts.length||!link)return;const code=pk==='ig'?igCode(link):pk==='th'?thCode(link):null;
+  const hit=SOC.posts.find(p=>p.permalink&&(code?(pk==='ig'?igCode(p.permalink):thCode(p.permalink))===code:p.permalink.split('?')[0]===link.split('?')[0]));if(!hit)return;
+  const it=cur.items[i];const n=fillMeta(it,pk,hit);if(!n)return;pOf(pk).m.forEach(k=>fresh.add(i+':'+pk+':'+k));changed();const c=$('#posts').querySelector(`.post[data-i="${i}"]`);if(c){const nc=rerenderCard(c,`Selesai. Angka ${pOf(pk).l} diisi otomatis dari Meta.`);st(nc.querySelector('.ai'),'done')}}
+posts.addEventListener('click',e=>{const b=e.target.closest('button[data-a="meta"]');if(b)openPick(card(b),b.dataset.p)});
+posts.addEventListener('change',e=>{const t=e.target;if(t.dataset.k==='link'&&['ig','fb','th'].includes(t.dataset.p))autoMeta(+card(t).dataset.i,t.dataset.p,t.value.trim())});
+
+/* ---------- data contoh (?demo=1) ---------- */
+function demoCall(action){const D=window.__DEMO||(window.__DEMO=mkDemo());if(action==='list')return{connections:D.conns,configured:{instagram:true,facebook:true,threads:true}};if(action==='stats')return{daily:D.daily,posts:D.posts};return{ok:true}}
+function mkDemo(){const conns=[['c1','instagram','indonesiadaripinggir','Indonesia dari Pinggir'],['c2','facebook','indonesiadaripinggir','Indonesia dari Pinggir'],['c3','threads','indonesiadaripinggir','Indonesia dari Pinggir'],['c4','instagram','kenapakitabersuara','Kenapa Kita Bersuara'],['c5','threads','kenapakitabersuara','Kenapa Kita Bersuara'],['c6','instagram','kitorangpeduli','Kitorang Peduli']].map(([id,platform,username,name])=>({id,platform,username,name,last_synced_at:new Date(Date.now()-18*6e4).toISOString()}));
+  CA.c1=CA.c2=CA.c3='Indonesiadaripinggir';CA.c4=CA.c5='Kenapakitabersuara';CA.c6='Kitorangpeduli';
+  const F={c1:[1252,1284],c2:[2027,2045],c3:[631,640],c4:[870,902],c5:[410,415],c6:[655,648]},V={c1:4210,c2:3630,c3:420,c4:2380,c5:190,c6:1460};const daily=[];
+  Object.keys(F).forEach(id=>{daily.push({conn_id:id,day:new Date(Date.now()-8*864e5).toISOString().slice(0,10),followers:F[id][0],metrics:{}});daily.push({conn_id:id,day:new Date().toISOString().slice(0,10),followers:F[id][1],metrics:{views:V[id]}})});
+  const P2=[['c1','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.instagram.com/reel/DgkMx2bJVGI/',{views:1384,likes:112,comments:9,shares:14,saved:6}],['c1','Tantangan Bersama Mengembangkan Potensi Lokal Papua',3,'https://www.instagram.com/reel/DgplAMbJ8J_/',{views:640,likes:41,comments:2,shares:5,saved:3}],['c2','Satu Nyawa Terlalu Banyak, Saring dulu Sebelum Sharing',2,'https://www.facebook.com/reel/1',{views:3300,likes:78,comments:5,shares:3}],['c3','Satu nyawa terlalu banyak. Saring dulu sebelum sharing.',2,'https://www.threads.net/@indonesiadaripinggir/post/A1',{views:193,likes:12,replies:3,reposts:2,shares:0}],['c4','Menteri HAM Desak TNI dan OPM Tak Sasar Warga Sipil',1,'https://www.instagram.com/reel/DgwVeePz3Eg/',{views:155,likes:5,comments:2,shares:0,saved:1}],['c6','Satu Nyawa Terlalu Banyak, Stop Berita Hoax',4,'https://www.instagram.com/reel/DgkTJw0TMYL/',{views:810,likes:52,comments:4,shares:7,saved:2}]];
+  const posts=P2.map(([conn_id,caption,d,permalink,metrics],j)=>({conn_id,ext_id:'p'+j,caption,posted_at:new Date(Date.now()-d*864e5).toISOString(),permalink,thumb:'',metrics}));return{conns,daily,posts}}
