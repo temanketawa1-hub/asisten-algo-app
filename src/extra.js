@@ -235,13 +235,14 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   const pv=p=>Number((p.metrics||{}).views||0),age=p=>p.posted_at?(now-new Date(p.posted_at))/D:999;
   const ids=new Set(SOC.conns.map(c=>c.id));const ps=SOC.posts.filter(p=>ids.has(p.conn_id));
   const w1=ps.filter(p=>age(p)<=7),w0=ps.filter(p=>age(p)>7&&age(p)<=14);const v1=w1.reduce((a,p)=>a+pv(p),0),v0=w0.reduce((a,p)=>a+pv(p),0);
+  const totPosts=SOC.conns.reduce((t,c)=>{const pt=lastStat(c.id).m.posts_total;return t+(pt!=null&&pt!==''?Number(pt):SOC.posts.filter(p=>p.conn_id===c.id).length)},0);
   const G=groups();let fol=0,hasF=false,fd=0;G.forEach(x=>{if(x.fol!=null){fol+=x.fol;hasF=true}fd+=x.d7||0});
   const mon=new Date();mon.setDate(1);mon.setHours(0,0,0,0);const repM=reps.filter(r=>(r.updated||0)>=mon.getTime()&&filled(r)).length;
   const pct=(a,b)=>!b?null:Math.round((a-b)/b*100);const chg=(n,suf)=>n==null?'<i class="nt">belum ada pembanding</i>':`<i class="${n>0?'up':n<0?'dn':'nt'}">${n>0?'▲ ':n<0?'▼ ':''}${n>0?'+':''}${n.toLocaleString('id-ID')}${suf}</i>`;
   const jam=new Date().getHours(),sal=jam<11?'Selamat pagi':jam<15?'Selamat siang':jam<18?'Selamat sore':'Selamat malam';
   let h=`<div class="wrap1"><div class="hi"><b>${sal}${ROLE?(ROLE==='admin'?', Admin':''):''}</b><span>${new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span></div>`;
   h+=`<div class="kpis"><div class="kpi"><small>Views 7 hari</small><b>${fmtN(v1)}</b>${chg(pct(v1,v0),'% vs minggu lalu')}</div>
-    <div class="kpi"><small>Total followers</small><b>${hasF?fmtN(fol):'—'}</b>${hasF?chg(fd,' minggu ini'):'<i class="nt">dari akun tersambung</i>'}</div>
+    <div class="kpi"><small>Total postingan</small><b>${SOC.conns.length?fmtN(totPosts):'—'}</b><i class="${w1.length?'up':'nt'}">${w1.length?'▲ +'+fmtN(w1.length)+' minggu ini':'semua akun tersambung'}</i></div>
     <div class="kpi"><small>Postingan 7 hari</small><b>${fmtN(w1.length)}</b><i class="nt">semua platform tersambung</i></div>
     <div class="kpi"><small>Laporan bulan ini</small><b>${fmtN(repM)}</b><i class="nt">${new Date().toLocaleDateString('id-ID',{month:'long'})}</i></div></div>`;
   // peringatan
@@ -289,6 +290,8 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE
     const top=`${logoS(k,26)}<div class="u">${esc(c.username?'@'+c.username:c.name)}${sub}</div>${nk(c.username||c.name)===nk(akunOf(c))?'':`<span class="tag">${esc(akunOf(c))}</span>`}`;
     return `<details class="conn2" style="--pc:${pOf(k).c}"><summary class="top">${top}<span class="chev">›</span></summary><div class="more">
       ${s.m&&s.m.views_error?`<div class="ai err" style="margin:0">Views belum bisa dibaca: ${esc(s.m.views_error)}</div>`:''}${c.last_error?`<div class="ai err" style="margin:0">${esc(c.last_error)}</div>`:`<div class="hint" style="margin:0">Terakhir diperbarui ${c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum'}</div>`}
+      ${(()=>{const ps=SOC.posts.filter(p=>p.conn_id===c.id),nv=ps.filter(p=>!nV((p.metrics||{}).views)),top=[...ps].sort((a,b)=>nV((b.metrics||{}).views)-nV((a.metrics||{}).views))[0],er=(nv.find(p=>(p.metrics||{}).views_error)||{}).metrics;
+        return `<div class="hint" style="margin:0;font-size:13px">📦 ${fmtN(ps.length)} postingan tersimpan${s.m.posts_total!=null?' dari '+fmtN(s.m.posts_total)+' di profil':''} · ${fmtN(nv.length)} tanpa views${top?` · tertinggi ${fmtN(nV(top.metrics.views))} views (${esc((top.caption||'').slice(0,40))}…)`:''}${er?`<br>Alasan views kosong: ${esc(er.views_error)}`:''}</div>`})()}
       ${ADM?`<label class="hint" style="margin:0">Masuk ke akun laporan</label><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan">`:''}
       <div class="row"><button data-sync="${esc(c.id)}">${ic('sync',16)} Perbarui</button>${ADM?`<button class="ghost" data-dis="${esc(c.id)}">Putuskan</button>`:''}</div></div></details>`};
   h+=`<div style="display:grid;gap:6px">`+(SOC.conns.length?PLATS.filter(p=>SOC.conns.some(c=>c.platform===p)).flatMap(p=>SOC.conns.filter(c=>c.platform===p)).map(connRow).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada akun tersambung.':'Masuk dulu untuk melihat akun.'}</div>`)+`</div>`;

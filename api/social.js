@@ -319,10 +319,20 @@ async function statsInstagram(c, token) {
   const until = Math.floor(Date.now() / 1000), since = until - RANGE_DAYS * 86400;
   const acct = toMap(await tryMetrics(m => H + '/' + id + '/insights?' + qs({ metric: m, period: 'day', metric_type: 'total_value', since: String(since), until: String(until), access_token: token }),
     ['reach', 'views', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'saves', 'shares', 'profile_links_taps']));
-  const media = await getJSON(H + '/' + id + '/media?' + qs({ fields: 'id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count', limit: '50', access_token: token })).catch(() => ({ data: [] }));
+  // Ambil sampai 60 postingan terbaru, per halaman 25 (ikuti paging.next) supaya tidak ditolak karena limit terlalu besar.
+  const media = { data: [] };
+  let next = H + '/' + id + '/media?' + qs({ fields: 'id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count', limit: '25', access_token: token });
+  for (let pg = 0; next && pg < 3; pg++) {
+    const r = await getJSON(next).catch(() => null);
+    if (!r) break;
+    media.data = media.data.concat(r.data || []);
+    next = r.paging && r.paging.next ? r.paging.next : null;
+  }
   const posts = await pool(media.data || [], 6, async (p) => {
     const base = ['reach', 'views', 'saved', 'shares', 'total_interactions'];
+    INS_ERR = '';
     const ins = toMap(await tryMetrics(m => H + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), base));
+    if (ins.views == null && INS_ERR) ins.views_error = INS_ERR.slice(0, 160);
     return {
       ext_id: String(p.id), posted_at: p.timestamp || null, kind: p.media_product_type === 'REELS' ? 'REELS' : (p.media_type || ''),
       caption: String(p.caption || '').slice(0, 500), permalink: p.permalink || '', thumb: p.thumbnail_url || (p.media_type === 'VIDEO' ? '' : p.media_url) || '',
