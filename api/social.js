@@ -9,7 +9,8 @@ const GRAPH_FB = 'https://graph.facebook.com/v27.0';
 const GRAPH_TH = 'https://graph.threads.net/v1.0';
 const DAY = 24 * 3600 * 1000;
 // App baru wajib "Unified login" (Facebook Login for Business + config_id, host graph.facebook.com).
-const IG_UNIFIED = () => !!process.env.INSTAGRAM_CONFIG_ID;
+// Kalau INSTAGRAM_APP_ID + SECRET diisi, pakai "Login pakai Instagram" (tanpa portofolio bisnis / Halaman FB). Unified hanya kalau itu kosong.
+const IG_UNIFIED = () => !!process.env.INSTAGRAM_CONFIG_ID && !(process.env.INSTAGRAM_APP_ID && process.env.INSTAGRAM_APP_SECRET);
 const PLATFORMS = {
   instagram: {
     id: () => IG_UNIFIED() ? process.env.META_APP_ID : process.env.INSTAGRAM_APP_ID,
