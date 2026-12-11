@@ -199,7 +199,7 @@ function trendOf(x,now){const D=864e5,v=ev(x);if(!v)return null;const age=x.post
   const it=pInt(x.k,x.metrics),er=it/v*100;
   const ok=v>=TREND_MIN&&gain!=null&&gain>0&&(age<=7||gain>=v*.2||gain>=TREND_MIN);
   return{v,gain,days,age,er,ok,score:gain==null?0:gain/days*(1+Math.min(er,20)/20)}}
-function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,lk=Number(m.likes||0),it=pInt(x.k,m),er=v>=50?it/v*100:null;
+function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,lk=Number(m.likes||0),it=pInt(x.k,m),er=v>=50&&it>0?it/v*100:null;
   const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
   return `<a class="vcard" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pOf(x.k).c}">
       <div class="cv">${x.thumb?`<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<div class="cvt">${esc(cap.slice(0,70))}</div>
