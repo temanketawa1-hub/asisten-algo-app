@@ -460,7 +460,7 @@ async function statsFacebook(c, token) {
     const plays = await fbReelPlays(r.id, token);
     const likes = r.likes && r.likes.summary ? num(r.likes.summary.total_count) : null;
     const comments = r.comments && r.comments.summary ? num(r.comments.summary.total_count) : null;
-    const m = { likes, comments, shares: 0, total_interactions: (likes || 0) + (comments || 0) };
+    const m = { likes, comments, total_interactions: (likes || 0) + (comments || 0) };
     if (plays != null) m.views = plays;
     const link = r.permalink_url ? (String(r.permalink_url).startsWith('http') ? r.permalink_url : 'https://www.facebook.com' + r.permalink_url) : '';
     return { ext_id: String(r.id), posted_at: r.created_time || null, kind: 'REEL', caption: String(r.description || '').slice(0, 500), permalink: link, thumb: r.picture || '', metrics: m };
