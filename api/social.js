@@ -663,6 +663,36 @@ export default async function handler(req, res) {
       return res.status(200).json({ daily: daily || [], posts: posts || [] });
     }
 
+    /* ---- 7b) Cek mentah ke IG: cari postingan lewat kata di caption, tampilkan angka asli tiap metrik ---- */
+    if (body.action === 'probe') {
+      const c = ((await rest('social_connections?select=*' + mine + '&id=eq.' + encodeURIComponent(body.id || ''), { method: 'GET' })) || [])[0];
+      if (!c || c.platform !== 'instagram') return res.status(400).json({ error: 'Pilih akun Instagram' });
+      const token = await maybeRefresh(c), H = igHost(c), uid = igLegacy(c) ? 'me' : c.ext_id;
+      const q = String(body.q || '').toLowerCase().trim();
+      const out = { host: H.includes('graph.instagram') ? 'instagram-login' : 'facebook-login', total: 0, pinned: [], matches: [] };
+      try { const pr = await getJSON(H + '/' + uid + '?' + qs({ fields: 'media_count', access_token: token })); out.media_count = pr.media_count; } catch (e) { out.profile_error = String(e.message || e).slice(0, 200); }
+      let next = H + '/' + uid + '/media?' + qs({ fields: 'id,caption,media_product_type,media_type,timestamp,permalink,like_count,comments_count', limit: '25', access_token: token });
+      const all = [];
+      for (let pg = 0; next && pg < 8; pg++) {
+        try { const r = await getJSON(next); (r.data || []).forEach(x => all.push(x)); next = r.paging && r.paging.next || null; }
+        catch (e) { out.list_error = String(e.message || e).slice(0, 200); break; }
+      }
+      out.total = all.length;
+      out.oldest = all.length ? all[all.length - 1].timestamp : null;
+      const hit = all.filter(x => !q || String(x.caption || '').toLowerCase().includes(q)).slice(0, 5);
+      for (const x of hit) {
+        const row = { id: x.id, date: x.timestamp, type: x.media_product_type + '/' + x.media_type, caption: String(x.caption || '').slice(0, 80), likes: x.like_count, comments: x.comments_count, link: x.permalink, metrics: {} };
+        for (const m of ['views', 'reach', 'crossposted_views', 'facebook_views', 'total_views', 'plays', 'ig_reels_aggregated_all_plays_count']) {
+          try { const r = await getJSON(H + '/' + x.id + '/insights?' + qs({ metric: m, access_token: token })); const v = toMap(r.data || []); row.metrics[m] = v[m] != null ? v[m] : '(kosong)'; }
+          catch (e) { row.metrics[m] = 'ERROR: ' + String(e.message || e).slice(0, 90); }
+        }
+        const st = ((await rest('social_posts?select=metrics,updated_at&conn_id=eq.' + encodeURIComponent(c.id) + '&ext_id=eq.' + encodeURIComponent(x.id), { method: 'GET' })) || [])[0];
+        row.stored = st ? { views: st.metrics && st.metrics.views, updated_at: st.updated_at } : 'TIDAK ADA DI DATABASE';
+        out.matches.push(row);
+      }
+      return res.status(200).json(out);
+    }
+
     /* ---- 8) Putuskan sambungan ---- */
     if (body.action === 'disconnect') {
       await rest('social_connections?id=eq.' + encodeURIComponent(body.id) + mine, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
