@@ -291,11 +291,14 @@ const igHost = (c) => igLegacy(c) ? 'https://graph.instagram.com/v23.0' : GRAPH_
 
 /* ---------- statistik ---------- */
 // Coba sekumpulan metrik sekaligus; kalau ditolak, ulangi satu per satu (metrik yang tidak didukung dilewati).
+// Pesan error insights terakhir (buat diagnosis kalau views tidak keluar).
+let INS_ERR = '';
 async function tryMetrics(urlFor, metrics) {
   try { return (await getJSON(urlFor(metrics.join(',')))).data || []; }
   catch (e) {
+    INS_ERR = String(e.message || e).slice(0, 200);
     if (metrics.length === 1) return [];
-    const parts = await pool(metrics, 4, async (m) => { try { return (await getJSON(urlFor(m))).data || []; } catch (e2) { return []; } });
+    const parts = await pool(metrics, 4, async (m) => { try { return (await getJSON(urlFor(m))).data || []; } catch (e2) { INS_ERR = String(e2.message || e2).slice(0, 200); return []; } });
     return parts.flat();
   }
 }
@@ -440,7 +443,11 @@ async function statsYoutube(c, token) {
 const STATS = { instagram: statsInstagram, facebook: statsFacebook, threads: statsThreads, tiktok: statsTiktok, x: statsX, youtube: statsYoutube };
 async function syncConnection(c) {
   const token = await maybeRefresh(c);
+  INS_ERR = '';
   const s = await STATS[c.platform](c, token);
+  // Kalau tidak ada satu pun angka views (akun maupun postingan), simpan alasannya supaya kelihatan di app.
+  const anyViews = (s.metrics && s.metrics.views != null) || (s.posts || []).some(p => p && p.metrics && p.metrics.views != null);
+  if (!anyViews && INS_ERR) s.metrics = Object.assign({}, s.metrics, { views_error: INS_ERR });
   const now = new Date().toISOString();
   await upsert('social_stats', 'conn_id,day', [{ conn_id: c.id, owner_id: c.owner_id, day: isoDay(Date.now()), followers: s.followers, metrics: s.metrics, updated_at: now }]);
   if (s.posts && s.posts.length) await upsert('social_posts', 'conn_id,ext_id', s.posts.filter(p => p && !p.error).map(p => Object.assign({ conn_id: c.id, owner_id: c.owner_id, updated_at: now }, p)));
