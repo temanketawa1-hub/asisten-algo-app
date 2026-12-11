@@ -178,7 +178,7 @@ function renderDetail(x,i){const el=$('#vAkun');const v28=x.v28;
   $('#accnote').oninput=e=>{NOTES[nk(x.name)]=e.target.value;save()}}
 
 /* ---------- Konten paling viral (Beranda) ---------- */
-const KIND={ig:{REELS:'Reels',IMAGE:'Foto',CAROUSEL_ALBUM:'Carousel',VIDEO:'Video'},fb:{POST:'Foto/Video',TEXT:'Status teks'},tt:{VIDEO:'Video'},yt:{SHORT:'Shorts',VIDEO:'Video panjang'},
+const KIND={ig:{REELS:'Reels',IMAGE:'Foto',CAROUSEL_ALBUM:'Carousel',VIDEO:'Video'},fb:{POST:'Foto/Video',REEL:'Reels',TEXT:'Status teks'},tt:{VIDEO:'Video'},yt:{SHORT:'Shorts',VIDEO:'Video panjang'},
   th:{TEXT_POST:'Teks',IMAGE:'Foto',VIDEO:'Video',CAROUSEL_ALBUM:'Carousel',AUDIO:'Audio'},x:{MEDIA:'Dengan foto/video',TEXT:'Teks'}};
 const kindName=(k,kind)=>(KIND[k]&&KIND[k][kind])||(kind?String(kind).toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()):'Lainnya');
 const VIR={p:'all',k:''},TRP={p:'all'};
@@ -309,6 +309,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
     <div class="kpi"><small>Laporan bulan ini</small><b>${fmtN(repM)}</b><i class="nt">${new Date().toLocaleDateString('id-ID',{month:'long'})}</i></div></div>`;
   // peringatan
   const warn=[];SOC.conns.forEach(c=>{const n=(c.username?'@'+c.username:c.name)+' ('+PNAME[c.platform]+')';
+    {const m=lastStat(c.id).m;if(m&&m.posts_error&&!c.last_error)warn.push(n+': postingan belum bisa diambil. Buka Atur, ketuk akunnya untuk lihat alasannya.')}
     if(c.last_error)warn.push(n+' gagal diperbarui. '+'Buka Atur lalu ketuk Perbarui.');
     else if(c.token_expires_at&&new Date(c.token_expires_at)-now<7*D)warn.push(n+' sambungannya habis '+new Date(c.token_expires_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+'. '+'Sambungkan ulang lewat Atur → Tambah akun.');
     else if(c.last_synced_at&&now-new Date(c.last_synced_at)>(c.platform==='x'?30:6)*36e5)warn.push(n+' belum diperbarui lebih dari '+(c.platform==='x'?30:6)+' jam.')});
@@ -350,7 +351,7 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE
     const sub=c.last_error?`<small class="err">⚠️ Perlu dicek</small>`:`<small>${fmtN(s.fol)} ${c.platform==='youtube'?'subscriber':'followers'}</small>`;
     const top=`${logoS(k,26)}<div class="u">${esc(c.username?'@'+c.username:c.name)}${sub}</div>${nk(c.username||c.name)===nk(akunOf(c))?'':`<span class="tag">${esc(akunOf(c))}</span>`}`;
     return `<details class="conn2" style="--pc:${pOf(k).c}"><summary class="top">${top}<span class="chev">›</span></summary><div class="more">
-      ${s.m&&s.m.views_error?`<div class="ai err" style="margin:0">Views belum bisa dibaca: ${esc(s.m.views_error)}</div>`:''}${c.last_error?`<div class="ai err" style="margin:0">${esc(c.last_error)}</div>`:`<div class="hint" style="margin:0">Terakhir diperbarui ${c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum'}</div>`}
+      ${s.m&&s.m.views_error?`<div class="ai err" style="margin:0">Views belum bisa dibaca: ${esc(s.m.views_error)}</div>`:''}${s.m&&s.m.posts_error?`<div class="ai err" style="margin:0">Postingan belum bisa diambil: ${esc(s.m.posts_error)}</div>`:''}${c.last_error?`<div class="ai err" style="margin:0">${esc(c.last_error)}</div>`:`<div class="hint" style="margin:0">Terakhir diperbarui ${c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum'}</div>`}
       ${s.m.fb_link_error?`<div class="ai err" style="margin:0">Views Facebook belum bisa digabung: ${esc(s.m.fb_link_error)}</div>`:''}
       ${ADM?`<label class="hint" style="margin:0">Masuk ke akun laporan</label><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan">`:''}
       <div class="row"><button data-sync="${esc(c.id)}">${ic('sync',16)} Perbarui</button>${ADM?`<button class="ghost" data-dis="${esc(c.id)}">Putuskan</button>`:''}</div></div></details>`};

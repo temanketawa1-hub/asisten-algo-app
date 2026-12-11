@@ -430,8 +430,15 @@ async function statsFacebook(c, token) {
   if (acct.page_media_view !== undefined) out.views = acct.page_media_view;
   if (acct.page_post_engagements !== undefined) out.total_interactions = acct.page_post_engagements;
   if (acct.page_views_total !== undefined) out.profile_views = acct.page_views_total;
-  const feed = await getJSON(GRAPH_FB + '/' + c.ext_id + '/posts?' + qs({ fields: 'id,message,created_time,permalink_url,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)', limit: '50', access_token: token })).catch(() => ({ data: [] }));
-  const posts = await pool(feed.data || [], 6, async (p) => {
+  // Postingan Page. Coba beberapa jalur karena tiap jalur butuh izin berbeda; alasan gagal disimpan supaya kelihatan di app.
+  const FULL = 'id,message,created_time,permalink_url,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)';
+  const LITE = 'id,message,created_time,permalink_url,full_picture';
+  let feed = null; const errs = [];
+  for (const [edge, fields] of [['published_posts', FULL], ['posts', FULL], ['feed', FULL], ['posts', LITE], ['feed', LITE]]) {
+    try { feed = await getJSON(GRAPH_FB + '/' + c.ext_id + '/' + edge + '?' + qs({ fields, limit: '50', access_token: token })); break; }
+    catch (e) { errs.push(edge + ': ' + String(e.message || e).slice(0, 140)); }
+  }
+  const posts = await pool((feed && feed.data) || [], 6, async (p) => {
     const ins = toMap(await tryMetrics(m => GRAPH_FB + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), ['post_media_view', 'post_clicks']));
     const likes = p.reactions && p.reactions.summary ? num(p.reactions.summary.total_count) : null;
     const comments = p.comments && p.comments.summary ? num(p.comments.summary.total_count) : null;
@@ -442,6 +449,25 @@ async function statsFacebook(c, token) {
     m.total_interactions = (likes || 0) + (comments || 0) + (shares || 0);
     return { ext_id: String(p.id), posted_at: p.created_time || null, kind: p.full_picture ? 'POST' : 'TEXT', caption: String(p.message || '').slice(0, 500), permalink: p.permalink_url || '', thumb: p.full_picture || '', metrics: m };
   });
+  // Reels Page (termasuk reels yang di-crosspost dari IG) sering tidak ikut di /posts, jadi diambil terpisah.
+  let reels = [];
+  try {
+    let next = GRAPH_FB + '/' + c.ext_id + '/video_reels?' + qs({ fields: 'id,description,created_time,permalink_url,picture,likes.summary(true).limit(0),comments.summary(true).limit(0)', limit: '25', access_token: token });
+    for (let pg = 0; next && pg < 4; pg++) { const r = await getJSON(next); (r.data || []).forEach(x => reels.push(x)); next = r.paging && r.paging.next || null; }
+  } catch (e) { errs.push('reels: ' + String(e.message || e).slice(0, 140)); }
+  const seen = new Set(posts.map(p => p.ext_id.split('_').pop()));
+  const reelPosts = await pool(reels.filter(r => !seen.has(String(r.id))), 6, async (r) => {
+    const plays = await fbReelPlays(r.id, token);
+    const likes = r.likes && r.likes.summary ? num(r.likes.summary.total_count) : null;
+    const comments = r.comments && r.comments.summary ? num(r.comments.summary.total_count) : null;
+    const m = { likes, comments, shares: 0, total_interactions: (likes || 0) + (comments || 0) };
+    if (plays != null) m.views = plays;
+    const link = r.permalink_url ? (String(r.permalink_url).startsWith('http') ? r.permalink_url : 'https://www.facebook.com' + r.permalink_url) : '';
+    return { ext_id: String(r.id), posted_at: r.created_time || null, kind: 'REEL', caption: String(r.description || '').slice(0, 500), permalink: link, thumb: r.picture || '', metrics: m };
+  });
+  posts.push(...reelPosts);
+  if (!posts.length && errs.length) out.posts_error = errs.join(' | ').slice(0, 400);
+  else if (!posts.length) out.posts_error = 'Facebook tidak mengirim postingan apa pun untuk Page ini.';
   return { followers: num(prof.followers_count != null ? prof.followers_count : prof.fan_count), username: prof.username || '', avatar: prof.picture && prof.picture.data ? prof.picture.data.url : '', metrics: out, posts };
 }
 
