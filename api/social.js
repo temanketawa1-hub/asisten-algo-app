@@ -443,10 +443,27 @@ async function statsYoutube(c, token) {
 }
 
 const STATS = { instagram: statsInstagram, facebook: statsFacebook, threads: statsThreads, tiktok: statsTiktok, x: statsX, youtube: statsYoutube };
+// Postingan IG yang sudah keluar dari daftar terbaru tetap diperbarui angkanya (yang paling lama tidak diperbarui dulu),
+// supaya views postingan lama tidak membeku di angka hari pertama.
+async function refreshOldIg(c, token, s) {
+  const H = igHost(c), seen = new Set((s.posts || []).map(p => p && p.ext_id));
+  const old = (await rest('social_posts?select=ext_id,kind,caption,permalink,thumb,posted_at&conn_id=eq.' + encodeURIComponent(c.id) + '&posted_at=gte.' + isoDay(Date.now() - 180 * DAY) + '&order=updated_at.asc&limit=60', { method: 'GET' }) || [])
+    .filter(p => !seen.has(p.ext_id)).slice(0, 30);
+  const more = await pool(old, 6, async (p) => {
+    try {
+      const m = await getJSON(H + '/' + p.ext_id + '?' + qs({ fields: 'like_count,comments_count,thumbnail_url,media_url,media_type', access_token: token }));
+      const ins = toMap(await tryMetrics(x => H + '/' + p.ext_id + '/insights?' + qs({ metric: x, access_token: token }), ['reach', 'views', 'saved', 'shares', 'total_interactions']));
+      return Object.assign({}, p, { thumb: m.thumbnail_url || (m.media_type === 'VIDEO' ? '' : m.media_url) || p.thumb || '', metrics: Object.assign({ likes: num(m.like_count), comments: num(m.comments_count) }, ins) });
+    } catch (e) { return null; }
+  });
+  s.posts = (s.posts || []).concat(more.filter(Boolean));
+}
+
 async function syncConnection(c) {
   const token = await maybeRefresh(c);
   INS_ERR = '';
   const s = await STATS[c.platform](c, token);
+  if (c.platform === 'instagram') await refreshOldIg(c, token, s).catch(() => {});
   // Kalau tidak ada satu pun angka views (akun maupun postingan), simpan alasannya supaya kelihatan di app.
   const anyViews = (s.metrics && s.metrics.views != null) || (s.posts || []).some(p => p && p.metrics && p.metrics.views != null);
   if (!anyViews && INS_ERR) {
@@ -596,7 +613,7 @@ export default async function handler(req, res) {
       const since = isoDay(Date.now() - days * DAY);
       const [daily, posts] = await Promise.all([
         rest('social_stats?select=conn_id,day,followers,metrics' + mine + '&day=gte.' + since + '&order=day', { method: 'GET' }),
-        rest('social_posts?select=conn_id,ext_id,posted_at,kind,caption,permalink,thumb,metrics' + mine + '&order=posted_at.desc&limit=3000', { method: 'GET' })
+        rest('social_posts?select=conn_id,ext_id,posted_at,kind,caption,permalink,thumb,metrics,updated_at' + mine + '&order=posted_at.desc&limit=3000', { method: 'GET' })
       ]);
       return res.status(200).json({ daily: daily || [], posts: posts || [] });
     }

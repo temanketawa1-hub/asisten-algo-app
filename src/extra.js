@@ -204,7 +204,7 @@ function viralHTML(){const now=Date.now(),D=864e5,ids=new Map(SOC.conns.map(c=>[
         <span class="rk2">${i===0?'🔥 ':''}#${i+1}</span><span class="kd">${esc(kindName(x.k,x.kind))}</span>
         <span class="vw">${v?`▶ ${fmtN(v)} views`:`views belum ada`}</span></div>
       <div class="vi"><b>${esc(cap.slice(0,80))}</b><small>${logoS(x.k,14)} ${esc(akunOf(x.c))} · ${x.posted_at?new Date(x.posted_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'}):''}</small>
-        <div class="vm"><span>♥ ${fmtN(lk)}</span><span>💬 ${fmtN(cm)}</span>${er!=null?`<span class="${erLvl(er)}">ER ${erTxt(er)}</span>`:''}</div></div></a>`}).join('')}</div>`;
+        <div class="vm"><span>♥ ${fmtN(lk)}</span><span>💬 ${fmtN(cm)}</span>${er!=null?`<span class="${erLvl(er)}">ER ${erTxt(er)}</span>`:''}</div>${x.updated_at?`<small class="upd${now-new Date(x.updated_at)>6*36e5?' old':''}">angka per ${new Date(x.updated_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small>`:''}</div></a>`}).join('')}</div>`;
   return h+`<p class="vnote">Urutan: views terbanyak dari semua postingan yang tersimpan. Kalau views sama, yang interaksinya lebih banyak di atas. Postingan yang views-nya belum terbaca ditaruh paling bawah. Angka diperbarui otomatis tiap jam.</p>`}
 function viralWire(el){el.querySelectorAll('[data-vp]').forEach(b=>b.onclick=()=>{VIR.p=b.dataset.vp;VIR.k='';renderHome()});
   el.querySelectorAll('[data-vk]').forEach(b=>b.onclick=()=>{VIR.k=b.dataset.vk;renderHome()});
