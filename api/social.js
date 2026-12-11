@@ -460,13 +460,13 @@ async function statsFacebook(c, token) {
       break;
     } catch (e) { if (fields === RF[RF.length - 1]) errs.push('reels: ' + String(e.message || e).slice(0, 140)); }
   }
-  const byTail = new Map(posts.map(p => [p.ext_id.split('_').pop(), p]));
+  const byTail = new Map(posts.map(p => [p.ext_id.split('_').pop(), p])), merged = [];
   const reelPosts = (await pool(reels, 6, async (r) => {
     const plays = await fbReelPlays(r.id, token);
     const pid = r.post_id ? String(r.post_id).split('_').pop() : '';
     const same = byTail.get(String(r.id)) || (pid && byTail.get(pid));
     if (same) { // reel ini sudah ada sebagai postingan biasa: lengkapi saja
-      same.kind = 'REEL';
+      same.kind = 'REEL'; merged.push(String(r.id));
       if (plays != null && !(same.metrics.views > plays)) same.metrics.views = plays;
       return null;
     }
@@ -497,6 +497,8 @@ async function statsFacebook(c, token) {
     return { ext_id: String(r.id), posted_at: r.created_time || null, kind: 'REEL', caption: String(r.description || '').slice(0, 500), permalink: link, thumb: r.picture || '', metrics: m };
   })).filter(Boolean);
   posts.push(...reelPosts);
+  // hapus baris reel lama yang ternyata sama dengan postingan biasa (biar tidak dobel di beranda)
+  if (merged.length && c.id) await rest('social_posts?conn_id=eq.' + encodeURIComponent(c.id) + '&ext_id=in.(' + merged.map(encodeURIComponent).join(',') + ')', { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
   if (!posts.length && errs.length) out.posts_error = errs.join(' | ').slice(0, 400);
   else if (!posts.length) out.posts_error = 'Facebook tidak mengirim postingan apa pun untuk Page ini.';
   return { followers: num(prof.followers_count != null ? prof.followers_count : prof.fan_count), username: prof.username || '', avatar: prof.picture && prof.picture.data ? prof.picture.data.url : '', metrics: out, posts };
