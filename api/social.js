@@ -451,20 +451,51 @@ async function statsFacebook(c, token) {
   });
   // Reels Page (termasuk reels yang di-crosspost dari IG) sering tidak ikut di /posts, jadi diambil terpisah.
   let reels = [];
-  try {
-    let next = GRAPH_FB + '/' + c.ext_id + '/video_reels?' + qs({ fields: 'id,description,created_time,permalink_url,picture,likes.summary(true).limit(0),comments.summary(true).limit(0)', limit: '25', access_token: token });
-    for (let pg = 0; next && pg < 4; pg++) { const r = await getJSON(next); (r.data || []).forEach(x => reels.push(x)); next = r.paging && r.paging.next || null; }
-  } catch (e) { errs.push('reels: ' + String(e.message || e).slice(0, 140)); }
-  const seen = new Set(posts.map(p => p.ext_id.split('_').pop()));
-  const reelPosts = await pool(reels.filter(r => !seen.has(String(r.id))), 6, async (r) => {
+  const RF = ['id,description,created_time,permalink_url,picture,post_id,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)', 'id,description,created_time,permalink_url,picture,post_id', 'id,description,created_time,permalink_url'];
+  for (const fields of RF) {
+    try {
+      reels = [];
+      let next = GRAPH_FB + '/' + c.ext_id + '/video_reels?' + qs({ fields, limit: '25', access_token: token });
+      for (let pg = 0; next && pg < 4; pg++) { const r = await getJSON(next); (r.data || []).forEach(x => reels.push(x)); next = r.paging && r.paging.next || null; }
+      break;
+    } catch (e) { if (fields === RF[RF.length - 1]) errs.push('reels: ' + String(e.message || e).slice(0, 140)); }
+  }
+  const byTail = new Map(posts.map(p => [p.ext_id.split('_').pop(), p]));
+  const reelPosts = (await pool(reels, 6, async (r) => {
     const plays = await fbReelPlays(r.id, token);
-    const likes = r.likes && r.likes.summary ? num(r.likes.summary.total_count) : null;
-    const comments = r.comments && r.comments.summary ? num(r.comments.summary.total_count) : null;
-    const m = { likes, comments, total_interactions: (likes || 0) + (comments || 0) };
+    const pid = r.post_id ? String(r.post_id).split('_').pop() : '';
+    const same = byTail.get(String(r.id)) || (pid && byTail.get(pid));
+    if (same) { // reel ini sudah ada sebagai postingan biasa: lengkapi saja
+      same.kind = 'REEL';
+      if (plays != null && !(same.metrics.views > plays)) same.metrics.views = plays;
+      return null;
+    }
+    let likes = r.reactions && r.reactions.summary ? num(r.reactions.summary.total_count) : null;
+    let comments = r.comments && r.comments.summary ? num(r.comments.summary.total_count) : null;
+    let shares = null;
+    // share (dan reaksi/komentar kalau belum ada) dibaca dari postingan milik reel ini
+    for (const id of pid ? [c.ext_id + '_' + pid, pid] : []) {
+      try {
+        const po = await getJSON(GRAPH_FB + '/' + id + '?' + qs({ fields: 'shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)', access_token: token }));
+        shares = po.shares ? num(po.shares.count) : 0;
+        if (likes == null && po.reactions && po.reactions.summary) likes = num(po.reactions.summary.total_count);
+        if (comments == null && po.comments && po.comments.summary) comments = num(po.comments.summary.total_count);
+        break;
+      } catch (e) { /* coba format id lain */ }
+    }
+    if (shares == null || likes == null || comments == null) {
+      try {
+        const d0 = ((await getJSON(GRAPH_FB + '/' + r.id + '/video_insights?' + qs({ metric: 'post_video_social_actions', access_token: token }))).data || [])[0] || {};
+        const sa = d0.total_value ? d0.total_value.value : (d0.values && d0.values[0] ? d0.values[0].value : null);
+        if (sa && typeof sa === 'object') { if (shares == null && sa.SHARE != null) shares = num(sa.SHARE); if (comments == null && sa.COMMENT != null) comments = num(sa.COMMENT); if (likes == null && sa.REACTION != null) likes = num(sa.REACTION); }
+      } catch (e) { /* opsional */ }
+    }
+    const m = { likes, comments, total_interactions: (likes || 0) + (comments || 0) + (shares || 0) };
+    if (shares != null) m.shares = shares;
     if (plays != null) m.views = plays;
     const link = r.permalink_url ? (String(r.permalink_url).startsWith('http') ? r.permalink_url : 'https://www.facebook.com' + r.permalink_url) : '';
     return { ext_id: String(r.id), posted_at: r.created_time || null, kind: 'REEL', caption: String(r.description || '').slice(0, 500), permalink: link, thumb: r.picture || '', metrics: m };
-  });
+  })).filter(Boolean);
   posts.push(...reelPosts);
   if (!posts.length && errs.length) out.posts_error = errs.join(' | ').slice(0, 400);
   else if (!posts.length) out.posts_error = 'Facebook tidak mengirim postingan apa pun untuk Page ini.';
