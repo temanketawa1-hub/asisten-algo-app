@@ -458,7 +458,8 @@ async function statsFacebook(c, token) {
     let likes = p.reactions && p.reactions.summary ? num(p.reactions.summary.total_count) : null;
     if (likes == null) likes = await fbReactionsVia(p.id, 'insights', 'post_reactions_by_type_total', token);
     if (likes == null) likes = await fbLikes(p.id, token);
-    const comments = p.comments && p.comments.summary ? num(p.comments.summary.total_count) : null;
+    let comments = p.comments && p.comments.summary ? num(p.comments.summary.total_count) : null;
+    if (comments == null) { try { const r = await getJSON(GRAPH_FB + '/' + p.id + '/comments?' + qs({ summary: 'true', filter: 'stream', limit: '0', access_token: token })); if (r.summary) comments = num(r.summary.total_count); } catch (e) { /* tidak ada izin */ } }
     const shares = p.shares ? num(p.shares.count) : 0;
     const m = { likes, comments, shares };
     if (ins.post_media_view !== undefined) m.views = ins.post_media_view;
