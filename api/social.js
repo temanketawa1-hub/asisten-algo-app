@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 const GRAPH_FB = 'https://graph.facebook.com/v27.0';
 // Konfigurasi Facebook Login for Business khusus Halaman (aset: Halaman; izin: pages_show_list, pages_read_engagement, read_insights).
 // ID konfigurasi bukan rahasia. Bisa ditimpa lewat env FB_PAGE_CONFIG_ID.
-const FB_PAGE_CONFIG_ID = process.env.FB_PAGE_CONFIG_ID || '2667468707033320';
+const FB_PAGE_CONFIG_ID = process.env.FB_PAGE_CONFIG_ID || '1093454980384209';
 const GRAPH_TH = 'https://graph.threads.net/v1.0';
 const DAY = 24 * 3600 * 1000;
 // App baru wajib "Unified login" (Facebook Login for Business + config_id, host graph.facebook.com).
