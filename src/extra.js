@@ -199,8 +199,8 @@ function trendOf(x,now){const D=864e5,v=ev(x);if(!v)return null;const age=x.post
   const it=pInt(x.k,x.metrics),er=it/v*100;
   const ok=v>=TREND_MIN&&gain!=null&&gain>0&&(age<=7||gain>=v*.2||gain>=TREND_MIN);
   return{v,gain,days,age,er,ok,score:gain==null?0:gain/days*(1+Math.min(er,20)/20)}}
-const fmtK=n=>n>=1e6?(n/1e6).toLocaleString('id-ID',{maximumFractionDigits:1})+'jt':n>=1e4?(n/1e3).toLocaleString('id-ID',{maximumFractionDigits:1})+'rb':fmtN(n);
-function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,lk=Number(m.likes||0),cm=Number(m.comments||m.replies||0),sh=Number(m.shares||0)+Number(m.reposts||0);
+const fmtK=n=>n==null?'—':n>=1e6?(n/1e6).toLocaleString('id-ID',{maximumFractionDigits:1})+'jt':n>=1e4?(n/1e3).toLocaleString('id-ID',{maximumFractionDigits:1})+'rb':fmtN(n);
+function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,has=k=>m[k]!=null&&m[k]!=='',sm=(...ks)=>ks.some(has)?ks.reduce((t,k)=>t+Number(m[k]||0),0):null,lk=sm('likes'),cm=sm('comments','replies'),sh=sm('shares','reposts');
   const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
   return `<a class="vcard" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pOf(x.k).c}">
       <div class="cv">${x.thumb?`<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<div class="cvt">${esc(cap.slice(0,70))}</div>
@@ -208,7 +208,7 @@ function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,lk=Num
         <span class="vw">▶ ${v?fmtN(v)+(man?'*':''):'—'}</span></div>
       <div class="vi"><b>${esc(cap.slice(0,70))}</b><small>${esc(akunOf(x.c))}</small>
         ${x.tr?`<div class="tg">▲ +${fmtN(Math.round(x.tr.gain))}</div>`:''}
-        <div class="vm"><span>♥ ${fmtK(lk)}</span><span>💬 ${fmtK(cm)}</span>${sh?`<span>↗ ${fmtK(sh)}</span>`:''}</div></div></a>`}
+        <div class="vm"><span>♥ ${fmtK(lk)}</span><span>💬 ${fmtK(cm)}</span><span>↗ ${fmtK(sh)}</span></div></div></a>`}
 function allPosts(){const ids=new Map(SOC.conns.map(c=>[c.id,c]));return SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=ids.get(p.conn_id);return Object.assign({},p,{c,k:PMAP[c.platform]})})}
 const ptabs=(cur,attr)=>`<div class="vtabs" role="tablist"><button ${attr}="all" class="${cur==='all'?'on':''}" style="--pc:#c99a3c"><span>Semua platform</span></button>${P.map(p=>`<button ${attr}="${p.k}" class="${p.k===cur?'on':''}" style="--pc:${p.c}">${logoS(p.k,18)}<span>${p.l}</span></button>`).join('')}</div>`;
 const emptyP=k=>SOC.conns.some(c=>PMAP[c.platform]===k)?`Akun ${esc(pOf(k).l)} sudah tersambung, postingannya belum masuk. Tunggu sinkron berikutnya.`:`Belum ada akun ${esc(pOf(k).l)} yang tersambung. Sambungkan di tab Atur.`;
