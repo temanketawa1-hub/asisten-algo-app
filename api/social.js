@@ -448,7 +448,18 @@ async function syncConnection(c) {
   const s = await STATS[c.platform](c, token);
   // Kalau tidak ada satu pun angka views (akun maupun postingan), simpan alasannya supaya kelihatan di app.
   const anyViews = (s.metrics && s.metrics.views != null) || (s.posts || []).some(p => p && p.metrics && p.metrics.views != null);
-  if (!anyViews && INS_ERR) s.metrics = Object.assign({}, s.metrics, { views_error: INS_ERR });
+  if (!anyViews && INS_ERR) {
+    let why = INS_ERR;
+    // Token Facebook: cek izin yang benar-benar diberikan ke token, supaya ketahuan izin mana yang kurang.
+    if (/graph\.facebook/.test(c.platform === 'instagram' ? igHost(c) : GRAPH_FB) && process.env.META_APP_ID && process.env.META_APP_SECRET) {
+      try {
+        const d = (await getJSON(GRAPH_FB + '/debug_token?' + qs({ input_token: token, access_token: process.env.META_APP_ID + '|' + process.env.META_APP_SECRET }))).data || {};
+        const sc = (d.scopes || []).join(', ');
+        why += ' · izin token: ' + (sc || '-') + (d.is_valid === false ? ' · token tidak berlaku' : '') + (d.app_id && d.app_id !== process.env.META_APP_ID ? ' · token dari app lain' : '');
+      } catch (e) { why += ' · cek izin gagal: ' + String(e.message || e).slice(0, 80); }
+    }
+    s.metrics = Object.assign({}, s.metrics, { views_error: why.slice(0, 400) });
+  }
   const now = new Date().toISOString();
   await upsert('social_stats', 'conn_id,day', [{ conn_id: c.id, owner_id: c.owner_id, day: isoDay(Date.now()), followers: s.followers, metrics: s.metrics, updated_at: now }]);
   if (s.posts && s.posts.length) await upsert('social_posts', 'conn_id,ext_id', s.posts.filter(p => p && !p.error).map(p => Object.assign({ conn_id: c.id, owner_id: c.owner_id, updated_at: now }, p)));
