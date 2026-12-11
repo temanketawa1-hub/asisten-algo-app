@@ -25,11 +25,11 @@ s=s[:a]+f'''<div class="tabs" role="tablist"><button data-tab="home" class="on">
 <div class="selrow"><select id="rsel" aria-label="Pilih laporan"></select><button id="bnew" class="ib" aria-label="Laporan baru">{PLUS}</button><button id="bmenu" class="ib dark" aria-label="Menu laporan">{DOTS}</button>
 <div class="menu" id="menu" hidden><button id="bren">{PEN} Ganti nama laporan</button><button id="bdup">{COPY} Duplikat laporan</button><hr><button id="bdel" class="red">{TRASH} Hapus laporan</button></div></div>
 '''+s[b:]
-# move OCR settings into Atur
+# OCR settings: tetap di Laporan, dipindah ke bawah kotak screenshot (dekat fitur baca screenshot)
 m=re.search(r'\s*<details class="imp" id="set">.*?</details>',s,re.S);setblk=m.group(0);s=s.replace(setblk,'',1)
-setblk=setblk.replace('<details class="imp" id="set">','<details class="imp" id="set" style="background:var(--card);border:2px solid var(--gold2)">')
+rep('<div class="ai" id="bulkmsg"></div>','<div class="ai" id="bulkmsg"></div>'+setblk)
 a=s.index('</aside>\n</div>')+len('</aside>\n</div>')
-s=s[:a]+'\n</section>\n<section id="vAkun" class="view" hidden></section>\n<section id="vSet" class="view" hidden><div class="wrap1"><div id="setdyn"></div>'+setblk+'<p class="ver">Asisten Algo v1 · data tersimpan di akun ALGO kamu</p></div></section>\n<div class="modal" id="pick" hidden></div><div class="toast" id="toast" hidden></div>'+s[a:]
+s=s[:a]+'\n</section>\n<section id="vAkun" class="view" hidden></section>\n<section id="vSet" class="view" hidden><div class="wrap1"><div id="setdyn"></div><p class="ver">Asisten Algo v1 · data tersimpan di akun ALGO kamu</p></div></section>\n<div class="modal" id="pick" hidden></div><div class="toast" id="toast" hidden></div>'+s[a:]
 # Meta button in platform rows
 rep('''<button class="ghost shot" data-a="shot"''','''<button class="ghost meta" data-a="meta" data-p="${p.k}">${LOGO[p.k].replace('class="logo"','class="logo" style="width:16px;height:16px"')} Ambil</button><button class="ghost shot" data-a="shot"''')
 # hapus laporan: no artifact db

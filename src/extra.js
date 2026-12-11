@@ -177,6 +177,39 @@ function renderDetail(x,i){const el=$('#vAkun');const v28=x.v28;
   el.innerHTML=h;$('#accback').onclick=()=>{openAcc=null;renderAkun()};
   $('#accnote').oninput=e=>{NOTES[nk(x.name)]=e.target.value;save()}}
 
+/* ---------- Konten paling viral (Beranda) ---------- */
+const KIND={ig:{REELS:'Reels',IMAGE:'Foto',CAROUSEL_ALBUM:'Carousel',VIDEO:'Video'},fb:{POST:'Foto/Video',TEXT:'Status teks'},tt:{VIDEO:'Video'},yt:{SHORT:'Shorts',VIDEO:'Video panjang'},
+  th:{TEXT_POST:'Teks',IMAGE:'Foto',VIDEO:'Video',CAROUSEL_ALBUM:'Carousel',AUDIO:'Audio'},x:{MEDIA:'Dengan foto/video',TEXT:'Teks'}};
+const kindName=(k,kind)=>(KIND[k]&&KIND[k][kind])||(kind?String(kind).toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()):'Lainnya');
+const VIR={p:'',k:'',d:30};
+const pInt=(k,m)=>{m=m||{};return Number(m.total_interactions!=null?m.total_interactions:(Number(m.likes||0)+Number(m.comments||m.replies||0)+Number(m.shares||0)+Number(m.reposts||0)+Number(m.saved||0)))};
+const vScore=(k,m)=>{m=m||{};const v=Number(m.views||0);return v||pInt(k,m)*10};
+function viralHTML(){const now=Date.now(),D=864e5,ids=new Map(SOC.conns.map(c=>[c.id,c]));
+  const all=SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=ids.get(p.conn_id);return Object.assign({},p,{c,k:PMAP[c.platform]})});
+  let h=`<div class="sec">🔥 Konten paling viral</div>`;
+  if(!all.length)return h+`<div class="acc"><p class="hint" style="margin:0">${SOC.loading?'Mengambil postingan dari akun tersambung…':'Belum ada postingan dari akun tersambung. Sambungkan akun di tab Atur, nanti konten paling viral tiap platform muncul di sini.'}</p></div>`;
+  const plats=P.map(p=>p.k).filter(k=>all.some(x=>x.k===k));if(!plats.includes(VIR.p)){VIR.p=plats[0];VIR.k=''}
+  const inP=all.filter(x=>x.k===VIR.p),inD=inP.filter(x=>!VIR.d||(x.posted_at&&now-new Date(x.posted_at)<=VIR.d*D));
+  const kinds=[...new Set(inP.map(x=>x.kind||''))];if(VIR.k&&!kinds.includes(VIR.k))VIR.k='';
+  const list=inD.filter(x=>!VIR.k||(x.kind||'')===VIR.k).sort((a,b)=>vScore(b.k,b.metrics)-vScore(a.k,a.metrics)).slice(0,6);
+  h+=`<div class="vtabs" role="tablist">${plats.map(k=>{const p=pOf(k),n=all.filter(x=>x.k===k).length;return `<button data-vp="${k}" class="${k===VIR.p?'on':''}" style="--pc:${p.c}">${logoS(k,20)}<span>${p.l}</span></button>`}).join('')}</div>`;
+  h+=`<div class="vbar"><div class="vchips">${kinds.length>1?[''].concat(kinds).map(k=>`<button data-vk="${esc(k)}" class="${k===VIR.k?'on':''}">${k?esc(kindName(VIR.p,k)):'Semua'}</button>`).join(''):`<span class="vone">${esc(kindName(VIR.p,kinds[0]))}</span>`}</div>
+    <select id="vday" aria-label="Rentang waktu">${[[7,'7 hari'],[30,'30 hari'],[0,'Semua']].map(([d,l])=>`<option value="${d}" ${d===VIR.d?'selected':''}>${l}</option>`).join('')}</select></div>`;
+  if(!list.length)return h+`<div class="acc"><p class="hint" style="margin:0">Belum ada postingan ${esc(pOf(VIR.p).l)}${VIR.k?' kategori '+esc(kindName(VIR.p,VIR.k)):''} dalam ${VIR.d?VIR.d+' hari terakhir':'data yang tersimpan'}. Coba pilih rentang yang lebih panjang.</p></div>`;
+  const pc=pOf(VIR.p).c;
+  h+=`<div class="vgrid">${list.map((x,i)=>{const m=x.metrics||{},v=Number(m.views||0),lk=Number(m.likes||0),cm=Number(m.comments||m.replies||0),it=pInt(x.k,m),er=v>=50?it/v*100:null;
+    const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
+    return `<a class="vcard${i===0?' vtop':''}" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pc}">
+      <div class="cv">${x.thumb?`<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<div class="cvt">${esc(cap.slice(0,120))}</div>
+        <span class="rk2">${i===0?'🔥 ':''}#${i+1}</span><span class="kd">${esc(kindName(x.k,x.kind))}</span>
+        <span class="vw">${v?`▶ ${fmtN(v)}`:`♥ ${fmtN(it)}`}</span></div>
+      <div class="vi"><b>${esc(cap.slice(0,80))}</b><small>${logoS(x.k,14)} ${esc(akunOf(x.c))} · ${x.posted_at?new Date(x.posted_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'}):''}</small>
+        <div class="vm"><span>♥ ${fmtN(lk)}</span><span>💬 ${fmtN(cm)}</span>${er!=null?`<span class="${erLvl(er)}">ER ${erTxt(er)}</span>`:''}</div></div></a>`}).join('')}</div>`;
+  return h+`<p class="vnote">Diurutkan dari views terbanyak. Angka diperbarui otomatis tiap jam.</p>`}
+function viralWire(el){el.querySelectorAll('[data-vp]').forEach(b=>b.onclick=()=>{VIR.p=b.dataset.vp;VIR.k='';renderHome()});
+  el.querySelectorAll('[data-vk]').forEach(b=>b.onclick=()=>{VIR.k=b.dataset.vk;renderHome()});
+  const d=el.querySelector('#vday');if(d)d.onchange=()=>{VIR.d=+d.value;renderHome()}}
+
 /* ---------- Beranda ---------- */
 function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Date.now(),D=864e5;
   const pv=p=>Number((p.metrics||{}).views||0),age=p=>p.posted_at?(now-new Date(p.posted_at))/D:999;
@@ -203,15 +236,13 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   // naik turun
   const wf=G.filter(x=>x.fol!=null&&x.d7);if(wf.length){const up=[...wf].sort((a,b)=>b.d7-a.d7)[0],dn=[...wf].sort((a,b)=>a.d7-b.d7)[0];
     h+=`<div class="sec">Pergerakan akun minggu ini</div><div class="acc"><div class="mv"><div><small>Paling naik</small><b>${esc(up.name)}</b>${chg(up.d7,' followers')}</div>${dn!==up&&dn.d7<0?`<div><small>Paling turun</small><b>${esc(dn.name)}</b>${chg(dn.d7,' followers')}</div>`:`<div><small>Paling turun</small><b>Tidak ada</b><i class="nt">semua akun naik</i></div>`}</div></div>`}
-  // top posts
-  const top=[...w1].sort((a,b)=>pv(b)-pv(a)).slice(0,3);
-  if(top.length)h+=`<div class="sec">Postingan terbaik minggu ini</div><div style="display:grid;gap:8px">${top.map((p,i)=>{const c=SOC.conns.find(c=>c.id===p.conn_id),k=PMAP[c.platform];return `<a class="post2" href="${esc(p.permalink||'#')}" target="_blank" rel="noopener"><div class="rk">${i+1}</div>${logoS(k,22)}<div class="t">${esc((p.caption||'(tanpa caption)').slice(0,90))}<small>${esc(akunOf(c))} · ${new Date(p.posted_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'})}</small></div><div class="v">${fmtN(pv(p))}<small>views</small></div></a>`}).join('')}</div>`;
-  else if(!SOC.loading)h+=`<div class="sec">Postingan terbaik minggu ini</div><div class="acc"><p class="hint" style="margin:0">Belum ada postingan dari akun tersambung 7 hari terakhir.</p></div>`;
+  // konten paling viral per platform & kategori
+  h+=viralHTML();
   // laporan terakhir
   const lr=reps.filter(filled).sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
   h+=`<div class="sec">Laporan</div><div class="acc">${lr?`<div class="lastrep"><div class="t"><b>${esc(lr.nama||'Laporan tanpa judul')}</b><small>${lr.items.filter(i=>i.akun||i.judul).length} postingan · diubah ${new Date(lr.updated||now).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small></div><button id="hopen">Buka</button></div>`:'<p class="hint" style="margin:0">Belum ada laporan.</p>'}
     <button class="pri" id="hnew">${ic('plus')} Bikin laporan baru</button></div></div>`;
-  el.innerHTML=h;
+  el.innerHTML=h;viralWire(el);
   const o=$('#hopen');if(o)o.onclick=()=>{cur=lr;renderPosts();showTab('lap')};
   $('#hnew').onclick=()=>{showTab('lap');$('#bnew').click()}}
 
