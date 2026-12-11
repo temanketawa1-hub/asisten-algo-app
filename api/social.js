@@ -6,6 +6,9 @@
 import crypto from 'node:crypto';
 
 const GRAPH_FB = 'https://graph.facebook.com/v27.0';
+// Konfigurasi Facebook Login for Business khusus Halaman (aset: Halaman; izin: pages_show_list, pages_read_engagement, read_insights).
+// ID konfigurasi bukan rahasia. Bisa ditimpa lewat env FB_PAGE_CONFIG_ID.
+const FB_PAGE_CONFIG_ID = process.env.FB_PAGE_CONFIG_ID || '2667468707033320';
 const GRAPH_TH = 'https://graph.threads.net/v1.0';
 const DAY = 24 * 3600 * 1000;
 // App baru wajib "Unified login" (Facebook Login for Business + config_id, host graph.facebook.com).
@@ -23,8 +26,7 @@ const PLATFORMS = {
     id: () => process.env.META_APP_ID, secret: () => process.env.META_APP_SECRET,
     authorize: (cid, redirect, state) => 'https://www.facebook.com/v27.0/dialog/oauth?' + qs(Object.assign(
       { client_id: cid, redirect_uri: redirect, response_type: 'code', state },
-      process.env.META_CONFIG_ID ? { override_default_response_type: 'true' } : {},
-      process.env.META_CONFIG_ID ? { config_id: process.env.META_CONFIG_ID } : { scope: 'pages_show_list,pages_read_engagement,read_insights' }))
+      { override_default_response_type: 'true', config_id: FB_PAGE_CONFIG_ID }))
   },
   threads: {
     id: () => process.env.THREADS_APP_ID, secret: () => process.env.THREADS_APP_SECRET,
