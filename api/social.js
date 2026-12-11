@@ -506,7 +506,8 @@ export default async function handler(req, res) {
     if (body.action === 'me') return res.status(200).json({ role: team.role, email: user.email, adminEmail: team.role === 'none' ? '' : team.adminEmail });
     if (team.role === 'none') return res.status(403).json({ error: 'Email ini belum didaftarkan admin.' });
     const isAdmin = team.role === 'admin';
-    const ADMIN_ONLY = ['start', 'sync', 'disconnect', 'members', 'addMember', 'removeMember'];
+    // User boleh tambah akun (start) dan perbarui (sync); putus akun & kelola anggota cuma admin.
+    const ADMIN_ONLY = ['disconnect', 'members', 'addMember', 'removeMember'];
     if (!isAdmin && ADMIN_ONLY.includes(body.action)) return res.status(403).json({ error: 'Hanya admin yang bisa melakukan ini.' });
     const mine = '&owner_id=eq.' + team.adminId;
 
@@ -550,7 +551,8 @@ export default async function handler(req, res) {
       const p = PLATFORMS[body.platform];
       if (!p) return res.status(400).json({ error: 'Platform tidak dikenal' });
       if (!cfg[body.platform]) return res.status(400).json({ error: 'Kunci app ' + body.platform + ' belum diisi di Vercel' });
-      const state = signState({ uid: user.id, p: body.platform, ts: Date.now(), n: crypto.randomBytes(8).toString('hex') });
+      // Sambungan selalu disimpan atas nama admin, siapa pun yang menambahkan, supaya semua tim melihatnya.
+      const state = signState({ uid: team.adminId || user.id, p: body.platform, ts: Date.now(), n: crypto.randomBytes(8).toString('hex') });
       return res.status(200).json({ url: p.authorize(p.id(), redirectUri(req), state) });
     }
 
