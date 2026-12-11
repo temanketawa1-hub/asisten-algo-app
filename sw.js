@@ -1,7 +1,7 @@
 // Asisten Algo service worker (dari ALGO Creative Hub v3)
 // Network-first untuk file aplikasi supaya update langsung terpakai; cache hanya dipakai saat offline.
 // Tidak pernah meng-cache /api/* (config) maupun request ke Supabase (data harus selalu segar).
-const CACHE_NAME = "asisten-algo-v18";
+const CACHE_NAME = "asisten-algo-v19";
 const APP_FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./banner.jpg", "./ocr.js", "./vendor/supabase-2.119.2.js"];
 
 self.addEventListener("install", (event) => {
