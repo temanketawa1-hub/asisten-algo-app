@@ -459,6 +459,26 @@ async function refreshOldIg(c, token, s) {
   s.posts = (s.posts || []).concat(more.filter(Boolean));
 }
 
+// Riwayat views harian per postingan (metrics.vh = {YYYY-MM-DD: views}, 10 hari terakhir),
+// dipakai app untuk mendeteksi postingan lama yang tiba-tiba naik (trending).
+async function addViewHistory(c, posts) {
+  const ids = posts.filter(p => p && p.ext_id).map(p => p.ext_id);
+  const prev = new Map();
+  for (let i = 0; i < ids.length; i += 40) {
+    const part = ids.slice(i, i + 40).map(x => '"' + String(x).replace(/"/g, '') + '"').join(',');
+    const rows = await rest('social_posts?select=ext_id,metrics&conn_id=eq.' + encodeURIComponent(c.id) + '&ext_id=in.(' + encodeURIComponent(part) + ')', { method: 'GET' }) || [];
+    rows.forEach(r => prev.set(r.ext_id, (r.metrics && r.metrics.vh) || {}));
+  }
+  const today = isoDay(Date.now()), cut = isoDay(Date.now() - 10 * DAY);
+  posts.forEach(p => {
+    if (!p || !p.metrics || p.metrics.views == null) return;
+    const vh = Object.assign({}, prev.get(p.ext_id) || {});
+    vh[today] = num(p.metrics.views);
+    Object.keys(vh).forEach(d => { if (d < cut) delete vh[d]; });
+    p.metrics.vh = vh;
+  });
+}
+
 async function syncConnection(c) {
   const token = await maybeRefresh(c);
   INS_ERR = '';
@@ -482,6 +502,7 @@ async function syncConnection(c) {
   }
   const now = new Date().toISOString();
   await upsert('social_stats', 'conn_id,day', [{ conn_id: c.id, owner_id: c.owner_id, day: isoDay(Date.now()), followers: s.followers, metrics: s.metrics, updated_at: now }]);
+  if (s.posts && s.posts.length) await addViewHistory(c, s.posts).catch(() => {});
   if (s.posts && s.posts.length) await upsert('social_posts', 'conn_id,ext_id', s.posts.filter(p => p && !p.error).map(p => Object.assign({ conn_id: c.id, owner_id: c.owner_id, updated_at: now }, p)));
   await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), Object.assign({ last_synced_at: now, last_error: null }, s.avatar ? { avatar_url: s.avatar } : {}));
   return { id: c.id, platform: c.platform, followers: s.followers, username: s.username || c.username, metrics: s.metrics, posts: (s.posts || []).length };

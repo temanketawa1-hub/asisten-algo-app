@@ -181,34 +181,54 @@ function renderDetail(x,i){const el=$('#vAkun');const v28=x.v28;
 const KIND={ig:{REELS:'Reels',IMAGE:'Foto',CAROUSEL_ALBUM:'Carousel',VIDEO:'Video'},fb:{POST:'Foto/Video',TEXT:'Status teks'},tt:{VIDEO:'Video'},yt:{SHORT:'Shorts',VIDEO:'Video panjang'},
   th:{TEXT_POST:'Teks',IMAGE:'Foto',VIDEO:'Video',CAROUSEL_ALBUM:'Carousel',AUDIO:'Audio'},x:{MEDIA:'Dengan foto/video',TEXT:'Teks'}};
 const kindName=(k,kind)=>(KIND[k]&&KIND[k][kind])||(kind?String(kind).toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()):'Lainnya');
-const VIR={p:'all',k:'',d:0};
-const pInt=(k,m)=>{m=m||{};return Number(m.total_interactions!=null?m.total_interactions:(Number(m.likes||0)+Number(m.comments||m.replies||0)+Number(m.shares||0)+Number(m.reposts||0)+Number(m.saved||0)))};
+const VIR={p:'all',k:''};
 const nV=x=>{const n=Number(String(x==null?'':x).replace(/[^\d.-]/g,''));return isFinite(n)?n:0};
+const pInt=(k,m)=>{m=m||{};return Number(m.total_interactions!=null?m.total_interactions:(Number(m.likes||0)+Number(m.comments||m.replies||0)+Number(m.shares||0)+Number(m.reposts||0)+Number(m.saved||0)))};
 const vCmp=(a,b)=>{const va=nV((a.metrics||{}).views),vb=nV((b.metrics||{}).views);if(!!vb!==!!va)return vb?1:-1;return (vb-va)||(pInt(b.k,b.metrics)-pInt(a.k,a.metrics))};
-function viralHTML(){const now=Date.now(),D=864e5,ids=new Map(SOC.conns.map(c=>[c.id,c]));
-  const all=SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=ids.get(p.conn_id);return Object.assign({},p,{c,k:PMAP[c.platform]})});
-  let h=`<div class="sec">🔥 Konten paling viral</div>`;
-  if(!all.length)return h+`<div class="acc"><p class="hint" style="margin:0">${SOC.loading?'Mengambil postingan dari akun tersambung…':'Belum ada postingan dari akun tersambung. Sambungkan akun di tab Atur, nanti konten paling viral tiap platform muncul di sini.'}</p></div>`;
-  const plats=P.map(p=>p.k).filter(k=>all.some(x=>x.k===k));if(VIR.p!=='all'&&!plats.includes(VIR.p)){VIR.p='all';VIR.k=''}
-  const ALL=VIR.p==='all';const inP=ALL?all:all.filter(x=>x.k===VIR.p),inD=inP.filter(x=>!VIR.d||(x.posted_at&&now-new Date(x.posted_at)<=VIR.d*D));
-  const kinds=ALL?[]:[...new Set(inP.map(x=>x.kind||''))];if(VIR.k&&!kinds.includes(VIR.k))VIR.k='';
-  const list=inD.filter(x=>!VIR.k||(x.kind||'')===VIR.k).sort(vCmp).slice(0,6);
-  h+=`<div class="vtabs" role="tablist"><button data-vp="all" class="${ALL?'on':''}" style="--pc:#c99a3c"><span>🏆 Semua platform</span></button>${plats.map(k=>{const p=pOf(k),n=all.filter(x=>x.k===k).length;return `<button data-vp="${k}" class="${k===VIR.p?'on':''}" style="--pc:${p.c}">${logoS(k,20)}<span>${p.l}</span></button>`}).join('')}</div>`;
-  h+=`<div class="vbar"><div class="vchips">${ALL?`<span class="vone">${fmtN(inD.length)} postingan dihitung</span>`:kinds.length>1?[''].concat(kinds).map(k=>`<button data-vk="${esc(k)}" class="${k===VIR.k?'on':''}">${k?esc(kindName(VIR.p,k)):'Semua'}</button>`).join(''):`<span class="vone">${esc(kindName(VIR.p,kinds[0]))}</span>`}</div>
-    <select id="vday" aria-label="Rentang waktu">${[[0,'Semua waktu'],[30,'30 hari'],[7,'7 hari']].map(([d,l])=>`<option value="${d}" ${d===VIR.d?'selected':''}>${l}</option>`).join('')}</select></div>`;
-  if(!list.length)return h+`<div class="acc"><p class="hint" style="margin:0">Belum ada postingan ${ALL?'':esc(pOf(VIR.p).l)}${VIR.k?' kategori '+esc(kindName(VIR.p,VIR.k)):''} dalam ${VIR.d?VIR.d+' hari terakhir':'data yang tersimpan'}. Coba pilih rentang yang lebih panjang.</p></div>`;
-    h+=`<div class="vgrid">${list.map((x,i)=>{const m=x.metrics||{},v=nV(m.views),lk=Number(m.likes||0),cm=Number(m.comments||m.replies||0),it=pInt(x.k,m),er=v>=50?it/v*100:null;
-    const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
-    return `<a class="vcard${i===0?' vtop':''}" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pOf(x.k).c}">
+const TREND_MIN=10000;
+/* Trending: minimal 10rb views DAN views-nya masih naik:
+   - postingan umur ≤ 7 hari: semua views dihitung sebagai kenaikan;
+   - postingan lama: kenaikan dari riwayat views 7 hari terakhir, harus ≥ 20% dari total atau ≥ 10rb.
+   Urutan: kenaikan per hari × bonus engagement (ER sampai 20% memberi bonus sampai 2x). */
+function trendOf(x,now){const D=864e5,v=nV((x.metrics||{}).views);if(!v)return null;const age=x.posted_at?(now-new Date(x.posted_at))/D:999;
+  let gain=null,days=null;
+  if(age<=7){gain=v;days=Math.max(age,1)}
+  else{const vh=(x.metrics||{}).vh||{};const ago=new Date(now-7*D).toISOString().slice(0,10),today=new Date(now).toISOString().slice(0,10);
+    const ks=Object.keys(vh).filter(d=>d>=ago&&d<today).sort();if(ks.length){gain=v-nV(vh[ks[0]]);days=Math.max((now-new Date(ks[0]))/D,1)}}
+  const it=pInt(x.k,x.metrics),er=it/v*100;
+  const ok=v>=TREND_MIN&&gain!=null&&gain>0&&(age<=7||gain>=v*.2||gain>=TREND_MIN);
+  return{v,gain,days,age,er,ok,score:gain==null?0:gain/days*(1+Math.min(er,20)/20)}}
+function vCard(x,i,badge,big){const now=Date.now(),m=x.metrics||{},v=nV(m.views),lk=Number(m.likes||0),cm=Number(m.comments||m.replies||0),it=pInt(x.k,m),er=v>=50?it/v*100:null;
+  const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
+  return `<a class="vcard${big?' vtop':''}" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pOf(x.k).c}">
       <div class="cv">${x.thumb?`<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<div class="cvt">${esc(cap.slice(0,120))}</div>
-        <span class="rk2">${i===0?'🔥 ':''}#${i+1}</span><span class="kd">${esc(kindName(x.k,x.kind))}</span>
+        <span class="rk2">${badge||''}#${i+1}</span><span class="kd">${esc(kindName(x.k,x.kind))}</span>
         <span class="vw">${v?`▶ ${fmtN(v)} views`:`views belum ada`}</span></div>
-      <div class="vi"><b>${esc(cap.slice(0,80))}</b><small>${logoS(x.k,14)} ${esc(akunOf(x.c))} · ${x.posted_at?new Date(x.posted_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'}):''}</small>
-        <div class="vm"><span>♥ ${fmtN(lk)}</span><span>💬 ${fmtN(cm)}</span>${er!=null?`<span class="${erLvl(er)}">ER ${erTxt(er)}</span>`:''}</div>${x.updated_at?`<small class="upd${now-new Date(x.updated_at)>6*36e5?' old':''}">angka per ${new Date(x.updated_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small>`:''}</div></a>`}).join('')}</div>`;
-  return h+`<p class="vnote">Urutan: views terbanyak dari semua postingan yang tersimpan. Kalau views sama, yang interaksinya lebih banyak di atas. Postingan yang views-nya belum terbaca ditaruh paling bawah. Angka diperbarui otomatis tiap jam.</p>`}
+      <div class="vi"><b>${esc(cap.slice(0,80))}</b><small>${logoS(x.k,14)} ${esc(akunOf(x.c))} · ${x.posted_at?new Date(x.posted_at).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'2-digit'}):''}</small>
+        ${x.tr?`<div class="tg">▲ +${fmtN(Math.round(x.tr.gain))} views ${x.tr.age<=7?'sejak diposting':'dalam '+Math.round(x.tr.days)+' hari'}</div>`:''}
+        <div class="vm"><span>♥ ${fmtN(lk)}</span><span>💬 ${fmtN(cm)}</span>${er!=null?`<span class="${erLvl(er)}">ER ${erTxt(er)}</span>`:''}</div>${x.updated_at?`<small class="upd${now-new Date(x.updated_at)>6*36e5?' old':''}">angka per ${new Date(x.updated_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small>`:''}</div></a>`}
+function viralHTML(){const now=Date.now(),ids=new Map(SOC.conns.map(c=>[c.id,c]));
+  const all=SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=ids.get(p.conn_id);return Object.assign({},p,{c,k:PMAP[c.platform]})});
+  let h=`<div class="sec">🏆 Views terbanyak semua akun</div>`;
+  if(!all.length)return h+`<div class="acc"><p class="hint" style="margin:0">${SOC.loading?'Mengambil postingan dari akun tersambung…':'Belum ada postingan dari akun tersambung. Sambungkan akun di tab Atur.'}</p></div>`;
+  const plats=P.map(p=>p.k).filter(k=>all.some(x=>x.k===k));if(VIR.p!=='all'&&!plats.includes(VIR.p)){VIR.p='all';VIR.k=''}
+  const ALL=VIR.p==='all',inP=ALL?all:all.filter(x=>x.k===VIR.p);
+  const kinds=ALL?[]:[...new Set(inP.map(x=>x.kind||''))];if(VIR.k&&!kinds.includes(VIR.k))VIR.k='';
+  const list=inP.filter(x=>!VIR.k||(x.kind||'')===VIR.k).sort(vCmp).slice(0,6);
+  h+=`<div class="vtabs" role="tablist"><button data-vp="all" class="${ALL?'on':''}" style="--pc:#c99a3c"><span>Semua platform</span></button>${plats.map(k=>`<button data-vp="${k}" class="${k===VIR.p?'on':''}" style="--pc:${pOf(k).c}">${logoS(k,20)}<span>${pOf(k).l}</span></button>`).join('')}</div>`;
+  h+=`<div class="vbar"><div class="vchips">${ALL?`<span class="vone">Dari ${fmtN(all.length)} postingan, tanpa batas waktu</span>`:kinds.length>1?[''].concat(kinds).map(k=>`<button data-vk="${esc(k)}" class="${k===VIR.k?'on':''}">${k?esc(kindName(VIR.p,k)):'Semua'}</button>`).join(''):`<span class="vone">${esc(kindName(VIR.p,kinds[0]))}</span>`}</div></div>`;
+  h+=list.length?`<div class="vgrid">${list.map((x,i)=>vCard(x,i,i===0?'🏆 ':'',i===0)).join('')}</div>`:`<div class="acc"><p class="hint" style="margin:0">Belum ada postingan di kategori ini.</p></div>`;
+  // Trending
+  const tr=all.map(x=>Object.assign(x,{tr:null,_t:trendOf(x,now)})).filter(x=>x._t);
+  const hot=tr.filter(x=>x._t.ok).sort((a,b)=>b._t.score-a._t.score).slice(0,6);
+  h+=`<div class="sec">🔥 Trending</div>`;
+  if(hot.length)h+=`<div class="vgrid">${hot.map((x,i)=>vCard(Object.assign({},x,{tr:x._t}),i,i===0?'🔥 ':'',i===0)).join('')}</div>`;
+  else{const near=tr.filter(x=>x._t.age<=7).sort((a,b)=>b._t.v-a._t.v)[0];
+    h+=`<div class="acc"><b style="color:var(--ink)">Belum ada postingan yang mencapai syarat trending.</b><p class="hint" style="margin:0">${near?`Paling dekat: <b>${esc((near.caption||'').replace(/\s+/g,' ').slice(0,60))}</b> (${esc(akunOf(near.c))}), ${fmtN(near._t.v)} views. Kurang ${fmtN(TREND_MIN-near._t.v)} lagi.`:''}</p></div>`}
+  h+=`<p class="vnote">Syarat trending: minimal ${fmtN(TREND_MIN)} views dan views-nya masih naik. Postingan 7 hari terakhir langsung dihitung. Postingan lama masuk kalau naik minimal 20% (atau +${fmtN(TREND_MIN)} views) dalam 7 hari. Urutan trending: kenaikan views per hari, ditambah bonus kalau interaksinya (like, komentar, share, simpan) tinggi.</p>`;
+  return h}
 function viralWire(el){el.querySelectorAll('[data-vp]').forEach(b=>b.onclick=()=>{VIR.p=b.dataset.vp;VIR.k='';renderHome()});
-  el.querySelectorAll('[data-vk]').forEach(b=>b.onclick=()=>{VIR.k=b.dataset.vk;renderHome()});
-  const d=el.querySelector('#vday');if(d)d.onchange=()=>{VIR.d=+d.value;renderHome()}}
+  el.querySelectorAll('[data-vk]').forEach(b=>b.onclick=()=>{VIR.k=b.dataset.vk;renderHome()})}
 
 /* ---------- Beranda ---------- */
 function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Date.now(),D=864e5;
