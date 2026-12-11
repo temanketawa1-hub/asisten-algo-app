@@ -747,6 +747,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
     <div class="kpi"><small>Laporan bulan ini</small><b>${fmtN(repM)}</b><i class="nt">${new Date().toLocaleDateString('id-ID',{month:'long'})}</i></div></div>`;
   // peringatan
   const warn=[];SOC.conns.forEach(c=>{const n=(c.username?'@'+c.username:c.name)+' ('+PNAME[c.platform]+')';
+    {const m=lastStat(c.id).m;if(m&&m.views_error&&!c.last_error)warn.push(n+': views belum bisa dibaca ('+m.views_error+').')}
     if(c.last_error)warn.push(n+' gagal diperbarui. '+(ROLE==='admin'?'Buka Atur lalu ketuk Perbarui.':'Kabari admin.'));
     else if(c.token_expires_at&&new Date(c.token_expires_at)-now<7*D)warn.push(n+' sambungannya habis '+new Date(c.token_expires_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+'. '+(ROLE==='admin'?'Sambungkan ulang di Atur.':'Kabari admin.'));
     else if(c.last_synced_at&&now-new Date(c.last_synced_at)>(c.platform==='x'?30:6)*36e5)warn.push(n+' belum diperbarui lebih dari '+(c.platform==='x'?30:6)+' jam.')});
@@ -791,7 +792,7 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE
     const top=`${logoS(k,26)}<div class="u">${esc(c.username?'@'+c.username:c.name)}${sub}</div>${nk(c.username||c.name)===nk(akunOf(c))?'':`<span class="tag">${esc(akunOf(c))}</span>`}`;
     if(!ADM)return `<div class="conn2" style="--pc:${pOf(k).c}"><div class="top">${top}</div></div>`;
     return `<details class="conn2" style="--pc:${pOf(k).c}"><summary class="top">${top}<span class="chev">›</span></summary><div class="more">
-      ${c.last_error?`<div class="ai err" style="margin:0">${esc(c.last_error)}</div>`:`<div class="hint" style="margin:0">Terakhir diperbarui ${c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum'}</div>`}
+      ${s.m&&s.m.views_error?`<div class="ai err" style="margin:0">Views belum bisa dibaca: ${esc(s.m.views_error)}</div>`:''}${c.last_error?`<div class="ai err" style="margin:0">${esc(c.last_error)}</div>`:`<div class="hint" style="margin:0">Terakhir diperbarui ${c.last_synced_at?new Date(c.last_synced_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'belum'}</div>`}
       <label class="hint" style="margin:0">Masuk ke akun laporan</label><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan">
       <div class="row"><button data-sync="${esc(c.id)}">${ic('sync',16)} Perbarui</button><button class="ghost" data-dis="${esc(c.id)}">Putuskan</button></div></div></details>`};
   h+=`<div style="display:grid;gap:6px">`+(SOC.conns.length?PLATS.filter(p=>SOC.conns.some(c=>c.platform===p)).flatMap(p=>SOC.conns.filter(c=>c.platform===p)).map(connRow).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada akun tersambung.':'Masuk dulu untuk melihat akun.'}</div>`)+`</div>`;
