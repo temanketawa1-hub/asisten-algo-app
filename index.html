@@ -798,7 +798,7 @@ function trendOf(x,now){const D=864e5,v=ev(x);if(!v)return null;const age=x.post
   return{v,gain,days,age,er,ok,score:gain==null?0:gain/days*(1+Math.min(er,20)/20)}}
 const fmtK=n=>n==null?'—':n>=1e6?(n/1e6).toLocaleString('id-ID',{maximumFractionDigits:1})+'jt':n>=1e4?(n/1e3).toLocaleString('id-ID',{maximumFractionDigits:1})+'rb':fmtN(n);
 /* interaksi yang ditampilkan di kartu, sesuai fitur tiap platform: [ikon, nama, kunci metrik...] */
-const ENG={ig:[['♥','like','likes'],['💬','komentar','comments'],['↗','share','shares'],['🔖','simpan','saved']],
+const ENG={ig:[['♥','like','likes'],['💬','komentar','comments'],['↗','share','shares'],['🔁','repost','reposts'],['🔖','simpan','saved']],
   fb:[['♥','reaksi','likes'],['💬','komentar','comments'],['↗','share','shares']],
   tt:[['♥','like','likes'],['💬','komentar','comments'],['↗','share','shares']],
   yt:[['♥','like','likes'],['💬','komentar','comments']],

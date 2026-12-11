@@ -407,7 +407,7 @@ async function statsInstagram(c, token) {
     next = r.paging && r.paging.next ? r.paging.next : null;
   }
   const posts = await pool(media.data || [], 6, async (p) => {
-    const base = ['reach', 'views', 'saved', 'shares', 'total_interactions'];
+    const base = ['reach', 'views', 'saved', 'shares', 'reposts', 'total_interactions'];
     INS_ERR = '';
     const ins = toMap(await tryMetrics(m => H + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), base));
     if (ins.views == null && INS_ERR) ins.views_error = INS_ERR.slice(0, 160);
@@ -567,7 +567,7 @@ async function refreshOldIg(c, token, s) {
   const more = await pool(old, 6, async (p) => {
     try {
       const m = await getJSON(H + '/' + p.ext_id + '?' + qs({ fields: 'like_count,comments_count,thumbnail_url,media_url,media_type', access_token: token }));
-      const ins = toMap(await tryMetrics(x => H + '/' + p.ext_id + '/insights?' + qs({ metric: x, access_token: token }), ['reach', 'views', 'saved', 'shares', 'total_interactions']));
+      const ins = toMap(await tryMetrics(x => H + '/' + p.ext_id + '/insights?' + qs({ metric: x, access_token: token }), ['reach', 'views', 'saved', 'shares', 'reposts', 'total_interactions']));
       await addCrossViews(H, p.ext_id, p.kind, ins, token);
       return Object.assign({}, p, { thumb: m.thumbnail_url || (m.media_type === 'VIDEO' ? '' : m.media_url) || p.thumb || '', metrics: Object.assign({ likes: num(m.like_count), comments: num(m.comments_count) }, ins) });
     } catch (e) { return null; }
