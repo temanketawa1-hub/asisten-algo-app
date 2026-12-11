@@ -506,7 +506,7 @@ async function statsFacebook(c, token) {
       try {
         const d0 = ((await getJSON(GRAPH_FB + '/' + r.id + '/video_insights?' + qs({ metric: 'post_video_social_actions', access_token: token }))).data || [])[0] || {};
         const sa = d0.total_value ? d0.total_value.value : (d0.values && d0.values[0] ? d0.values[0].value : null);
-        if (sa && typeof sa === 'object') { if (shares == null && sa.SHARE != null) shares = num(sa.SHARE); if (comments == null && sa.COMMENT != null) comments = num(sa.COMMENT); if (likes == null && sa.REACTION != null) likes = num(sa.REACTION); }
+        if (sa && typeof sa === 'object') { const up = {}; Object.keys(sa).forEach(k => { up[k.toUpperCase()] = sa[k]; }); Object.assign(sa, up); if (shares == null && sa.SHARE != null) shares = num(sa.SHARE); if (comments == null && sa.COMMENT != null) comments = num(sa.COMMENT); if (likes == null && sa.REACTION != null) likes = num(sa.REACTION); }
       } catch (e) { /* opsional */ }
     }
     if (likes == null && pid) likes = await fbReactionsVia(c.ext_id + '_' + pid, 'insights', 'post_reactions_by_type_total', token);
