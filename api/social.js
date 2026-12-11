@@ -137,7 +137,8 @@ async function teamOf(user) {
   else if (rows.some(r => r.role === 'user' && lc(r.email) === me)) role = 'user';
   return { role, adminId: admin.user_id, adminEmail: admin.email };
 }
-async function saveConnection(row) { await upsert('social_connections', 'owner_id,platform,ext_id', row); }
+// Sambung ulang = token baru: kosongkan last_synced_at supaya langsung ditarik ulang pakai token itu.
+async function saveConnection(row) { await upsert('social_connections', 'owner_id,platform,ext_id', Object.assign({ last_synced_at: null, last_error: null }, row)); }
 /* ---------- HTTP helper ---------- */
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
