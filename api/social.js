@@ -421,6 +421,21 @@ async function statsInstagram(c, token) {
   return { followers: num(prof.followers_count), username: prof.username, avatar: prof.profile_picture_url || '', metrics: Object.assign({ posts_total: num(prof.media_count) }, acct), posts };
 }
 
+// Jumlah reaksi FB lewat insights (dipakai kalau field reactions tidak dikirim). Nilainya objek {like, love, ...}.
+async function fbReactionsVia(id, edge, metric, token) {
+  try {
+    const d0 = ((await getJSON(GRAPH_FB + '/' + id + '/' + edge + '?' + qs({ metric, access_token: token }))).data || [])[0] || {};
+    const v = d0.total_value ? d0.total_value.value : (d0.values && d0.values[0] ? d0.values[0].value : null);
+    if (v && typeof v === 'object') return Object.values(v).reduce((t, x) => t + (Number(x) || 0), 0);
+    if (typeof v === 'number') return v;
+  } catch (e) { /* tidak ada izin / metrik */ }
+  return null;
+}
+async function fbLikes(id, token) {
+  try { const r = await getJSON(GRAPH_FB + '/' + id + '?' + qs({ fields: 'reactions.summary(total_count).limit(0)', access_token: token })); if (r.reactions && r.reactions.summary) return num(r.reactions.summary.total_count); } catch (e) { /* lanjut */ }
+  try { const r = await getJSON(GRAPH_FB + '/' + id + '?' + qs({ fields: 'likes.summary(true).limit(0)', access_token: token })); if (r.likes && r.likes.summary) return num(r.likes.summary.total_count); } catch (e) { /* lanjut */ }
+  return null;
+}
 async function statsFacebook(c, token) {
   const prof = await getJSON(GRAPH_FB + '/' + c.ext_id + '?' + qs({ fields: 'name,username,followers_count,fan_count,picture{url}', access_token: token }));
   const until = Math.floor(Date.now() / 1000), since = until - RANGE_DAYS * 86400;
@@ -440,7 +455,9 @@ async function statsFacebook(c, token) {
   }
   const posts = await pool((feed && feed.data) || [], 6, async (p) => {
     const ins = toMap(await tryMetrics(m => GRAPH_FB + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), ['post_media_view', 'post_clicks']));
-    const likes = p.reactions && p.reactions.summary ? num(p.reactions.summary.total_count) : null;
+    let likes = p.reactions && p.reactions.summary ? num(p.reactions.summary.total_count) : null;
+    if (likes == null) likes = await fbReactionsVia(p.id, 'insights', 'post_reactions_by_type_total', token);
+    if (likes == null) likes = await fbLikes(p.id, token);
     const comments = p.comments && p.comments.summary ? num(p.comments.summary.total_count) : null;
     const shares = p.shares ? num(p.shares.count) : 0;
     const m = { likes, comments, shares };
@@ -467,6 +484,7 @@ async function statsFacebook(c, token) {
     const same = byTail.get(String(r.id)) || (pid && byTail.get(pid));
     if (same) { // reel ini sudah ada sebagai postingan biasa: lengkapi saja
       same.kind = 'REEL'; merged.push(String(r.id));
+      if (same.metrics.likes == null) { const lk = await fbReactionsVia(r.id, 'video_insights', 'post_video_likes_by_reaction_type', token); if (lk != null) { same.metrics.likes = lk; same.metrics.total_interactions = (same.metrics.total_interactions || 0) + lk; } }
       if (plays != null && !(same.metrics.views > plays)) same.metrics.views = plays;
       return null;
     }
@@ -490,6 +508,9 @@ async function statsFacebook(c, token) {
         if (sa && typeof sa === 'object') { if (shares == null && sa.SHARE != null) shares = num(sa.SHARE); if (comments == null && sa.COMMENT != null) comments = num(sa.COMMENT); if (likes == null && sa.REACTION != null) likes = num(sa.REACTION); }
       } catch (e) { /* opsional */ }
     }
+    if (likes == null && pid) likes = await fbReactionsVia(c.ext_id + '_' + pid, 'insights', 'post_reactions_by_type_total', token);
+    if (likes == null) likes = await fbReactionsVia(r.id, 'video_insights', 'post_video_likes_by_reaction_type', token);
+    if (likes == null) likes = await fbLikes(r.id, token);
     const m = { likes, comments, total_interactions: (likes || 0) + (comments || 0) + (shares || 0) };
     if (shares != null) m.shares = shares;
     if (plays != null) m.views = plays;
@@ -500,7 +521,6 @@ async function statsFacebook(c, token) {
   // hapus baris reel lama yang ternyata sama dengan postingan biasa (biar tidak dobel di beranda)
   if (merged.length && c.id) await rest('social_posts?conn_id=eq.' + encodeURIComponent(c.id) + '&ext_id=in.(' + merged.map(encodeURIComponent).join(',') + ')', { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
   if (!posts.length && errs.length) out.posts_error = errs.join(' | ').slice(0, 400);
-  else if (!posts.length) out.posts_error = 'Facebook tidak mengirim postingan apa pun untuk Page ini.';
   return { followers: num(prof.followers_count != null ? prof.followers_count : prof.fan_count), username: prof.username || '', avatar: prof.picture && prof.picture.data ? prof.picture.data.url : '', metrics: out, posts };
 }
 
