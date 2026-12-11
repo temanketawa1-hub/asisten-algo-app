@@ -319,7 +319,7 @@ async function statsInstagram(c, token) {
   const until = Math.floor(Date.now() / 1000), since = until - RANGE_DAYS * 86400;
   const acct = toMap(await tryMetrics(m => H + '/' + id + '/insights?' + qs({ metric: m, period: 'day', metric_type: 'total_value', since: String(since), until: String(until), access_token: token }),
     ['reach', 'views', 'accounts_engaged', 'total_interactions', 'likes', 'comments', 'saves', 'shares', 'profile_links_taps']));
-  const media = await getJSON(H + '/' + id + '/media?' + qs({ fields: 'id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count', limit: '20', access_token: token })).catch(() => ({ data: [] }));
+  const media = await getJSON(H + '/' + id + '/media?' + qs({ fields: 'id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count', limit: '50', access_token: token })).catch(() => ({ data: [] }));
   const posts = await pool(media.data || [], 6, async (p) => {
     const base = ['reach', 'views', 'saved', 'shares', 'total_interactions'];
     const ins = toMap(await tryMetrics(m => H + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), base));
@@ -341,7 +341,7 @@ async function statsFacebook(c, token) {
   if (acct.page_media_view !== undefined) out.views = acct.page_media_view;
   if (acct.page_post_engagements !== undefined) out.total_interactions = acct.page_post_engagements;
   if (acct.page_views_total !== undefined) out.profile_views = acct.page_views_total;
-  const feed = await getJSON(GRAPH_FB + '/' + c.ext_id + '/posts?' + qs({ fields: 'id,message,created_time,permalink_url,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)', limit: '20', access_token: token })).catch(() => ({ data: [] }));
+  const feed = await getJSON(GRAPH_FB + '/' + c.ext_id + '/posts?' + qs({ fields: 'id,message,created_time,permalink_url,full_picture,shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)', limit: '50', access_token: token })).catch(() => ({ data: [] }));
   const posts = await pool(feed.data || [], 6, async (p) => {
     const ins = toMap(await tryMetrics(m => GRAPH_FB + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), ['post_media_view', 'post_clicks']));
     const likes = p.reactions && p.reactions.summary ? num(p.reactions.summary.total_count) : null;
@@ -364,7 +364,7 @@ async function statsThreads(c, token) {
   if (acct.likes !== undefined || acct.replies !== undefined) acct.total_interactions = (acct.likes || 0) + (acct.replies || 0) + (acct.reposts || 0) + (acct.quotes || 0);
   let prof = {};
   try { prof = await getJSON(GRAPH_TH + '/me?' + qs({ fields: 'username,threads_profile_picture_url', access_token: token })); } catch (e) { /* opsional */ }
-  const list = await getJSON(GRAPH_TH + '/' + c.ext_id + '/threads?' + qs({ fields: 'id,text,media_type,permalink,timestamp,thumbnail_url,media_url,is_quote_post', limit: '20', access_token: token })).catch(() => ({ data: [] }));
+  const list = await getJSON(GRAPH_TH + '/' + c.ext_id + '/threads?' + qs({ fields: 'id,text,media_type,permalink,timestamp,thumbnail_url,media_url,is_quote_post', limit: '50', access_token: token })).catch(() => ({ data: [] }));
   const items = (list.data || []).filter(p => p.media_type !== 'REPOST_FACADE');
   const posts = await pool(items, 6, async (p) => {
     const ins = toMap(await tryMetrics(m => GRAPH_TH + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), ['views', 'likes', 'replies', 'reposts', 'quotes', 'shares']));
@@ -418,7 +418,7 @@ async function statsYoutube(c, token) {
   if (!ch) throw new Error('Channel YouTube tidak ditemukan');
   const st = ch.statistics || {};
   const up = ch.contentDetails && ch.contentDetails.relatedPlaylists ? ch.contentDetails.relatedPlaylists.uploads : '';
-  const pl = up ? await ytGet('/playlistItems?' + qs({ part: 'contentDetails', playlistId: up, maxResults: '20' }), token).catch(() => ({ items: [] })) : { items: [] };
+  const pl = up ? await ytGet('/playlistItems?' + qs({ part: 'contentDetails', playlistId: up, maxResults: '50' }), token).catch(() => ({ items: [] })) : { items: [] };
   const ids = (pl.items || []).map(i => i.contentDetails.videoId).filter(Boolean);
   const vids = ids.length ? (await ytGet('/videos?' + qs({ part: 'snippet,statistics,contentDetails', id: ids.join(',') }), token)).items || [] : [];
   const posts = vids.map(v => {
@@ -596,7 +596,7 @@ export default async function handler(req, res) {
       const since = isoDay(Date.now() - days * DAY);
       const [daily, posts] = await Promise.all([
         rest('social_stats?select=conn_id,day,followers,metrics' + mine + '&day=gte.' + since + '&order=day', { method: 'GET' }),
-        rest('social_posts?select=conn_id,ext_id,posted_at,kind,caption,permalink,thumb,metrics' + mine + '&order=posted_at.desc&limit=300', { method: 'GET' })
+        rest('social_posts?select=conn_id,ext_id,posted_at,kind,caption,permalink,thumb,metrics' + mine + '&order=posted_at.desc&limit=3000', { method: 'GET' })
       ]);
       return res.status(200).json({ daily: daily || [], posts: posts || [] });
     }
