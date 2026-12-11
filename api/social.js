@@ -313,6 +313,18 @@ const metricVal = (m) => {
 const toMap = (arr) => { const o = {}; (arr || []).forEach(m => { const v = metricVal(m); if (v !== null) o[m.name] = v; }); return o; };
 const RANGE_DAYS = 28;
 
+// Reels yang juga dibagikan ke Facebook: app IG menampilkan views gabungan IG + FB (metrik crossposted_views).
+// Metrik ini error kalau reel tidak dibagikan ke FB, jadi diminta terpisah dan kegagalannya diabaikan.
+async function addCrossViews(H, mediaId, kind, ins, token) {
+  if (kind !== 'REELS') return ins;
+  try {
+    const r = toMap((await getJSON(H + '/' + mediaId + '/insights?' + qs({ metric: 'crossposted_views', access_token: token }))).data || []);
+    const cv = r.crossposted_views;
+    if (cv != null && cv > (ins.views || 0)) { ins.ig_views = ins.views; ins.fb_views = cv - (ins.views || 0); ins.views = cv; }
+  } catch (e) { /* tidak dibagikan ke FB */ }
+  return ins;
+}
+
 async function statsInstagram(c, token) {
   const H = igHost(c), id = igLegacy(c) ? 'me' : c.ext_id;
   const prof = await getJSON(H + '/' + id + '?' + qs({ fields: 'username,name,followers_count,media_count,profile_picture_url', access_token: token }));
@@ -333,6 +345,7 @@ async function statsInstagram(c, token) {
     INS_ERR = '';
     const ins = toMap(await tryMetrics(m => H + '/' + p.id + '/insights?' + qs({ metric: m, access_token: token }), base));
     if (ins.views == null && INS_ERR) ins.views_error = INS_ERR.slice(0, 160);
+    await addCrossViews(H, p.id, p.media_product_type === 'REELS' ? 'REELS' : '', ins, token);
     return {
       ext_id: String(p.id), posted_at: p.timestamp || null, kind: p.media_product_type === 'REELS' ? 'REELS' : (p.media_type || ''),
       caption: String(p.caption || '').slice(0, 500), permalink: p.permalink || '', thumb: p.thumbnail_url || (p.media_type === 'VIDEO' ? '' : p.media_url) || '',
@@ -463,6 +476,7 @@ async function refreshOldIg(c, token, s) {
     try {
       const m = await getJSON(H + '/' + p.ext_id + '?' + qs({ fields: 'like_count,comments_count,thumbnail_url,media_url,media_type', access_token: token }));
       const ins = toMap(await tryMetrics(x => H + '/' + p.ext_id + '/insights?' + qs({ metric: x, access_token: token }), ['reach', 'views', 'saved', 'shares', 'total_interactions']));
+      await addCrossViews(H, p.ext_id, p.kind, ins, token);
       return Object.assign({}, p, { thumb: m.thumbnail_url || (m.media_type === 'VIDEO' ? '' : m.media_url) || p.thumb || '', metrics: Object.assign({ likes: num(m.like_count), comments: num(m.comments_count) }, ins) });
     } catch (e) { return null; }
   });

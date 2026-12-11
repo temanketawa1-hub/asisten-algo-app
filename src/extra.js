@@ -206,6 +206,7 @@ function vCard(x,i,badge,big){const now=Date.now(),m=x.metrics||{},v=ev(x),man=!
         <span class="rk2">${badge||''}#${i+1}</span><span class="kd">${esc(kindName(x.k,x.kind))}</span>
         <span class="vw">${v?`▶ ${fmtN(v)} views${man?' ✍️':''}`:`views belum ada`}</span></div>
       <div class="vi"><b>${esc(cap.slice(0,80))}</b><small>${logoS(x.k,14)} ${esc(akunOf(x.c))} · ${x.posted_at?new Date(x.posted_at).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'2-digit'}):''}</small>
+        ${m.fb_views?`<small class="xv">IG ${fmtN(m.ig_views)} + FB ${fmtN(m.fb_views)}</small>`:''}
         ${x.tr?`<div class="tg">▲ +${fmtN(Math.round(x.tr.gain))} views ${x.tr.age<=7?'sejak diposting':'dalam '+Math.round(x.tr.days)+' hari'}</div>`:''}
         <div class="vm"><span>♥ ${fmtN(lk)}</span><span>💬 ${fmtN(cm)}</span>${er!=null?`<span class="${erLvl(er)}">ER ${erTxt(er)}</span>`:''}</div>${x.updated_at?`<small class="upd${now-new Date(x.updated_at)>6*36e5?' old':''}">angka per ${new Date(x.updated_at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small>`:''}</div></a>`}
 function viralHTML(){const now=Date.now(),ids=new Map(SOC.conns.map(c=>[c.id,c]));
