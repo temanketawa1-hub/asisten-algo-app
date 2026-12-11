@@ -456,7 +456,9 @@ async function syncConnection(c) {
       try {
         const d = (await getJSON(GRAPH_FB + '/debug_token?' + qs({ input_token: token, access_token: process.env.META_APP_ID + '|' + process.env.META_APP_SECRET }))).data || {};
         const sc = (d.scopes || []).join(', ');
-        why += ' · izin token: ' + (sc || '-') + (d.is_valid === false ? ' · token tidak berlaku' : '') + (d.app_id && d.app_id !== process.env.META_APP_ID ? ' · token dari app lain' : '');
+        why += ' · izin token: ' + (sc || '-') + (d.is_valid === false ? ' · token tidak berlaku' : '') + (d.app_id && d.app_id !== process.env.META_APP_ID ? ' · token dari app lain' : '')
+          + (d.issued_at ? ' · token dibuat ' + new Date(d.issued_at * 1000).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '')
+          + (c.platform === 'instagram' && process.env.INSTAGRAM_CONFIG_ID ? ' · config …' + String(process.env.INSTAGRAM_CONFIG_ID).slice(-4) : '');
       } catch (e) { why += ' · cek izin gagal: ' + String(e.message || e).slice(0, 80); }
     }
     s.metrics = Object.assign({}, s.metrics, { views_error: why.slice(0, 400) });
