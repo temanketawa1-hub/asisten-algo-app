@@ -325,6 +325,57 @@ async function addCrossViews(H, mediaId, kind, ins, token) {
   return ins;
 }
 
+// Reels IG yang di-crosspost ke Facebook: angka FB tidak dikirim lewat API Instagram (crossposted_views = 0),
+// jadi ambil dari reels di Facebook Page yang terhubung ke akun IG, lalu cocokkan lewat waktu posting + caption.
+const normCap = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40);
+async function fbPageFor(c, token) {
+  const pages = await getJSON(GRAPH_FB + '/me/accounts?' + qs({ fields: 'id,name,access_token,instagram_business_account', limit: '100', access_token: token }));
+  return (pages.data || []).find(p => p.instagram_business_account && String(p.instagram_business_account.id) === String(c.ext_id)) || null;
+}
+async function fbReelsOf(page) {
+  const out = [];
+  let next = GRAPH_FB + '/' + page.id + '/video_reels?' + qs({ fields: 'id,description,created_time,permalink_url', limit: '25', access_token: page.access_token });
+  for (let pg = 0; next && pg < 4; pg++) { const r = await getJSON(next); (r.data || []).forEach(x => out.push(x)); next = r.paging && r.paging.next || null; }
+  return out;
+}
+async function fbReelPlays(id, pageToken) {
+  for (const m of ['fb_reels_total_plays', 'blue_reels_play_count']) {
+    try { const v = toMap((await getJSON(GRAPH_FB + '/' + id + '/video_insights?' + qs({ metric: m, access_token: pageToken }))).data || [])[m]; if (v != null) return v; } catch (e) { /* coba metrik lain */ }
+  }
+  return null;
+}
+async function addFbCrosspost(c, token, s) {
+  if (igLegacy(c)) return;
+  const reels = (s.posts || []).filter(p => p && p.kind === 'REELS' && p.posted_at);
+  if (!reels.length) return;
+  let page;
+  try { page = await fbPageFor(c, token); } catch (e) { s.metrics = Object.assign({}, s.metrics, { fb_link_error: 'Tidak bisa membaca Facebook Page: ' + String(e.message || e).slice(0, 150) }); return; }
+  if (!page) { s.metrics = Object.assign({}, s.metrics, { fb_link_error: 'Facebook Page yang terhubung ke akun IG ini tidak ikut diizinkan saat login.' }); return; }
+  let fb;
+  try { fb = await fbReelsOf(page); } catch (e) { s.metrics = Object.assign({}, s.metrics, { fb_link_error: 'Gagal ambil reels Facebook: ' + String(e.message || e).slice(0, 150) }); return; }
+  s.metrics = Object.assign({}, s.metrics, { fb_page: page.name || page.id, fb_reels: fb.length });
+  const used = new Set();
+  const pairs = [];
+  for (const p of reels) {
+    const t = new Date(p.posted_at).getTime(), cap = normCap(p.caption);
+    let best = null, bd = Infinity;
+    for (const f of fb) {
+      if (used.has(f.id)) continue;
+      const d = Math.abs(new Date(f.created_time).getTime() - t);
+      const capOk = cap && normCap(f.description) && (normCap(f.description).startsWith(cap.slice(0, 20)) || cap.startsWith(normCap(f.description).slice(0, 20)));
+      if ((d <= 2 * 3600e3 && (capOk || d <= 10 * 60e3)) || (capOk && d <= 3 * 86400e3)) { if (d < bd) { bd = d; best = f; } }
+    }
+    if (best) { used.add(best.id); pairs.push([p, best]); }
+  }
+  await pool(pairs, 6, async ([p, f]) => {
+    const plays = await fbReelPlays(f.id, page.access_token);
+    if (plays == null) return;
+    const ig = num(p.metrics.ig_views != null ? p.metrics.ig_views : p.metrics.views) || 0;
+    p.metrics.ig_views = ig; p.metrics.fb_views = plays; p.metrics.views = ig + plays;
+    p.metrics.fb_link = f.permalink_url ? (String(f.permalink_url).startsWith('http') ? f.permalink_url : 'https://www.facebook.com' + f.permalink_url) : '';
+  });
+}
+
 async function statsInstagram(c, token) {
   const H = igHost(c), id = igLegacy(c) ? 'me' : c.ext_id;
   const prof = await getJSON(H + '/' + id + '?' + qs({ fields: 'username,name,followers_count,media_count,profile_picture_url', access_token: token }));
@@ -508,6 +559,7 @@ async function syncConnection(c) {
   INS_ERR = '';
   const s = await STATS[c.platform](c, token);
   if (c.platform === 'instagram') await refreshOldIg(c, token, s).catch(() => {});
+  if (c.platform === 'instagram') await addFbCrosspost(c, token, s).catch(e => { s.metrics = Object.assign({}, s.metrics, { fb_link_error: String(e.message || e).slice(0, 150) }); });
   // Kalau tidak ada satu pun angka views (akun maupun postingan), simpan alasannya supaya kelihatan di app.
   const anyViews = (s.metrics && s.metrics.views != null) || (s.posts || []).some(p => p && p.metrics && p.metrics.views != null);
   if (!anyViews && INS_ERR) {
@@ -678,6 +730,7 @@ export default async function handler(req, res) {
         catch (e) { out.list_error = String(e.message || e).slice(0, 200); break; }
       }
       out.total = all.length;
+      try { const pg = await fbPageFor(c, token); if (!pg) out.fb = 'Facebook Page tidak ditemukan/ tidak diizinkan'; else { const fr = await fbReelsOf(pg); out.fb = 'Page: ' + (pg.name || pg.id) + ' · reels FB terbaca: ' + fr.length; const hitF = fr.filter(f => !q || String(f.description || '').toLowerCase().includes(q)).slice(0, 3); for (const f of hitF) out.fb += '\n  FB ' + String(f.created_time).slice(0, 16) + ' · ' + String(f.description || '').slice(0, 50) + ' · plays: ' + (await fbReelPlays(f.id, pg.access_token)); } } catch (e) { out.fb = 'ERROR baca Facebook Page: ' + String(e.message || e).slice(0, 160); }
       out.oldest = all.length ? all[all.length - 1].timestamp : null;
       const hit = all.filter(x => !q || String(x.caption || '').toLowerCase().includes(q)).slice(0, 5);
       for (const x of hit) {
