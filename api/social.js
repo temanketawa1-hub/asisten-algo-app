@@ -329,8 +329,21 @@ async function addCrossViews(H, mediaId, kind, ins, token) {
 // jadi ambil dari reels di Facebook Page yang terhubung ke akun IG, lalu cocokkan lewat waktu posting + caption.
 const normCap = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40);
 async function fbPageFor(c, token) {
-  const pages = await getJSON(GRAPH_FB + '/me/accounts?' + qs({ fields: 'id,name,access_token,instagram_business_account', limit: '100', access_token: token }));
-  return (pages.data || []).find(p => p.instagram_business_account && String(p.instagram_business_account.id) === String(c.ext_id)) || null;
+  // 1) lewat token login IG (kalau Page ikut diizinkan)
+  try {
+    const pages = await getJSON(GRAPH_FB + '/me/accounts?' + qs({ fields: 'id,name,access_token,instagram_business_account', limit: '100', access_token: token }));
+    const hit = (pages.data || []).find(p => p.instagram_business_account && String(p.instagram_business_account.id) === String(c.ext_id));
+    if (hit) return hit;
+  } catch (e) { /* lanjut ke sambungan Facebook */ }
+  // 2) lewat Facebook Page yang sudah disambungkan sendiri di Atur (token halaman)
+  const fbs = (await rest('social_connections?select=ext_id,name,access_token&platform=eq.facebook&owner_id=eq.' + c.owner_id, { method: 'GET' })) || [];
+  for (const f of fbs) {
+    try {
+      const pg = await getJSON(GRAPH_FB + '/' + f.ext_id + '?' + qs({ fields: 'id,name,instagram_business_account', access_token: f.access_token }));
+      if (pg.instagram_business_account && String(pg.instagram_business_account.id) === String(c.ext_id)) return { id: pg.id, name: pg.name || f.name, access_token: f.access_token };
+    } catch (e) { /* halaman lain */ }
+  }
+  return null;
 }
 async function fbReelsOf(page) {
   const out = [];
@@ -350,7 +363,7 @@ async function addFbCrosspost(c, token, s) {
   if (!reels.length) return;
   let page;
   try { page = await fbPageFor(c, token); } catch (e) { s.metrics = Object.assign({}, s.metrics, { fb_link_error: 'Tidak bisa membaca Facebook Page: ' + String(e.message || e).slice(0, 150) }); return; }
-  if (!page) { s.metrics = Object.assign({}, s.metrics, { fb_link_error: 'Facebook Page yang terhubung ke akun IG ini tidak ikut diizinkan saat login.' }); return; }
+  if (!page) { s.metrics = Object.assign({}, s.metrics, { fb_link_error: 'Facebook Page akun ini belum tersambung. Buka Atur → Tambah akun → Facebook, lalu centang Page-nya.' }); return; }
   let fb;
   try { fb = await fbReelsOf(page); } catch (e) { s.metrics = Object.assign({}, s.metrics, { fb_link_error: 'Gagal ambil reels Facebook: ' + String(e.message || e).slice(0, 150) }); return; }
   s.metrics = Object.assign({}, s.metrics, { fb_page: page.name || page.id, fb_reels: fb.length });
