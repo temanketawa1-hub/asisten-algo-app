@@ -183,7 +183,8 @@ const KIND={ig:{REELS:'Reels',IMAGE:'Foto',CAROUSEL_ALBUM:'Carousel',VIDEO:'Vide
 const kindName=(k,kind)=>(KIND[k]&&KIND[k][kind])||(kind?String(kind).toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()):'Lainnya');
 const VIR={p:'',k:'',d:30};
 const pInt=(k,m)=>{m=m||{};return Number(m.total_interactions!=null?m.total_interactions:(Number(m.likes||0)+Number(m.comments||m.replies||0)+Number(m.shares||0)+Number(m.reposts||0)+Number(m.saved||0)))};
-const vScore=(k,m)=>{m=m||{};const v=Number(m.views||0);return v||pInt(k,m)*10};
+const nV=x=>{const n=Number(String(x==null?'':x).replace(/[^\d.-]/g,''));return isFinite(n)?n:0};
+const vCmp=(a,b)=>{const va=nV((a.metrics||{}).views),vb=nV((b.metrics||{}).views);if(!!vb!==!!va)return vb?1:-1;return (vb-va)||(pInt(b.k,b.metrics)-pInt(a.k,a.metrics))};
 function viralHTML(){const now=Date.now(),D=864e5,ids=new Map(SOC.conns.map(c=>[c.id,c]));
   const all=SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=ids.get(p.conn_id);return Object.assign({},p,{c,k:PMAP[c.platform]})});
   let h=`<div class="sec">🔥 Konten paling viral</div>`;
@@ -191,21 +192,21 @@ function viralHTML(){const now=Date.now(),D=864e5,ids=new Map(SOC.conns.map(c=>[
   const plats=P.map(p=>p.k).filter(k=>all.some(x=>x.k===k));if(!plats.includes(VIR.p)){VIR.p=plats[0];VIR.k=''}
   const inP=all.filter(x=>x.k===VIR.p),inD=inP.filter(x=>!VIR.d||(x.posted_at&&now-new Date(x.posted_at)<=VIR.d*D));
   const kinds=[...new Set(inP.map(x=>x.kind||''))];if(VIR.k&&!kinds.includes(VIR.k))VIR.k='';
-  const list=inD.filter(x=>!VIR.k||(x.kind||'')===VIR.k).sort((a,b)=>vScore(b.k,b.metrics)-vScore(a.k,a.metrics)).slice(0,6);
+  const list=inD.filter(x=>!VIR.k||(x.kind||'')===VIR.k).sort(vCmp).slice(0,6);
   h+=`<div class="vtabs" role="tablist">${plats.map(k=>{const p=pOf(k),n=all.filter(x=>x.k===k).length;return `<button data-vp="${k}" class="${k===VIR.p?'on':''}" style="--pc:${p.c}">${logoS(k,20)}<span>${p.l}</span></button>`}).join('')}</div>`;
   h+=`<div class="vbar"><div class="vchips">${kinds.length>1?[''].concat(kinds).map(k=>`<button data-vk="${esc(k)}" class="${k===VIR.k?'on':''}">${k?esc(kindName(VIR.p,k)):'Semua'}</button>`).join(''):`<span class="vone">${esc(kindName(VIR.p,kinds[0]))}</span>`}</div>
     <select id="vday" aria-label="Rentang waktu">${[[7,'7 hari'],[30,'30 hari'],[0,'Semua']].map(([d,l])=>`<option value="${d}" ${d===VIR.d?'selected':''}>${l}</option>`).join('')}</select></div>`;
   if(!list.length)return h+`<div class="acc"><p class="hint" style="margin:0">Belum ada postingan ${esc(pOf(VIR.p).l)}${VIR.k?' kategori '+esc(kindName(VIR.p,VIR.k)):''} dalam ${VIR.d?VIR.d+' hari terakhir':'data yang tersimpan'}. Coba pilih rentang yang lebih panjang.</p></div>`;
   const pc=pOf(VIR.p).c;
-  h+=`<div class="vgrid">${list.map((x,i)=>{const m=x.metrics||{},v=Number(m.views||0),lk=Number(m.likes||0),cm=Number(m.comments||m.replies||0),it=pInt(x.k,m),er=v>=50?it/v*100:null;
+  h+=`<div class="vgrid">${list.map((x,i)=>{const m=x.metrics||{},v=nV(m.views),lk=Number(m.likes||0),cm=Number(m.comments||m.replies||0),it=pInt(x.k,m),er=v>=50?it/v*100:null;
     const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
     return `<a class="vcard${i===0?' vtop':''}" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pc}">
       <div class="cv">${x.thumb?`<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<div class="cvt">${esc(cap.slice(0,120))}</div>
         <span class="rk2">${i===0?'🔥 ':''}#${i+1}</span><span class="kd">${esc(kindName(x.k,x.kind))}</span>
-        <span class="vw">${v?`▶ ${fmtN(v)}`:`♥ ${fmtN(it)}`}</span></div>
+        <span class="vw">${v?`▶ ${fmtN(v)} views`:`views belum ada`}</span></div>
       <div class="vi"><b>${esc(cap.slice(0,80))}</b><small>${logoS(x.k,14)} ${esc(akunOf(x.c))} · ${x.posted_at?new Date(x.posted_at).toLocaleDateString('id-ID',{day:'numeric',month:'short'}):''}</small>
         <div class="vm"><span>♥ ${fmtN(lk)}</span><span>💬 ${fmtN(cm)}</span>${er!=null?`<span class="${erLvl(er)}">ER ${erTxt(er)}</span>`:''}</div></div></a>`}).join('')}</div>`;
-  return h+`<p class="vnote">Diurutkan dari views terbanyak. Angka diperbarui otomatis tiap jam.</p>`}
+  return h+`<p class="vnote">Urutan: views terbanyak. Kalau views sama, yang interaksinya (like+komentar+share) lebih banyak di atas. Postingan yang views-nya belum terbaca ditaruh paling bawah. Angka diperbarui otomatis tiap jam.</p>`}
 function viralWire(el){el.querySelectorAll('[data-vp]').forEach(b=>b.onclick=()=>{VIR.p=b.dataset.vp;VIR.k='';renderHome()});
   el.querySelectorAll('[data-vk]').forEach(b=>b.onclick=()=>{VIR.k=b.dataset.vk;renderHome()});
   const d=el.querySelector('#vday');if(d)d.onchange=()=>{VIR.d=+d.value;renderHome()}}
