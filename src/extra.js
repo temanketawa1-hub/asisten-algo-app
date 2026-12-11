@@ -200,7 +200,14 @@ function trendOf(x,now){const D=864e5,v=ev(x);if(!v)return null;const age=x.post
   const ok=v>=TREND_MIN&&gain!=null&&gain>0&&(age<=7||gain>=v*.2||gain>=TREND_MIN);
   return{v,gain,days,age,er,ok,score:gain==null?0:gain/days*(1+Math.min(er,20)/20)}}
 const fmtK=n=>n==null?'—':n>=1e6?(n/1e6).toLocaleString('id-ID',{maximumFractionDigits:1})+'jt':n>=1e4?(n/1e3).toLocaleString('id-ID',{maximumFractionDigits:1})+'rb':fmtN(n);
-function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,has=k=>m[k]!=null&&m[k]!=='',sm=(...ks)=>ks.some(has)?ks.reduce((t,k)=>t+Number(m[k]||0),0):null,lk=sm('likes'),cm=sm('comments','replies'),sh=sm('shares','reposts');
+/* interaksi yang ditampilkan di kartu, sesuai fitur tiap platform: [ikon, nama, kunci metrik...] */
+const ENG={ig:[['♥','like','likes'],['💬','komentar','comments'],['↗','share','shares'],['🔖','simpan','saved']],
+  fb:[['♥','reaksi','likes'],['💬','komentar','comments'],['↗','share','shares']],
+  tt:[['♥','like','likes'],['💬','komentar','comments'],['↗','share','shares']],
+  yt:[['♥','like','likes'],['💬','komentar','comments']],
+  th:[['♥','like','likes'],['💬','balasan','replies','comments'],['🔁','repost','reposts'],['❝','quote','quotes'],['↗','share','shares']],
+  x:[['♥','like','likes'],['💬','balasan','replies','comments'],['🔁','repost','reposts'],['❝','quote','quotes'],['🔖','bookmark','saved']]};
+function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,has=k=>m[k]!=null&&m[k]!=='',sm=(...ks)=>ks.some(has)?ks.reduce((t,k)=>t+Number(m[k]||0),0):null;
   const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
   return `<a class="vcard" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pOf(x.k).c}">
       <div class="cv">${x.thumb?`<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<div class="cvt">${esc(cap.slice(0,70))}</div>
@@ -208,7 +215,7 @@ function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,has=k=
         <span class="vw">▶ ${v?fmtN(v)+(man?'*':''):'—'}</span></div>
       <div class="vi"><b>${esc(cap.slice(0,70))}</b><small>${esc(akunOf(x.c))}</small>
         ${x.tr?`<div class="tg">▲ +${fmtN(Math.round(x.tr.gain))}</div>`:''}
-        <div class="vm"><span>♥ ${fmtK(lk)}</span><span>💬 ${fmtK(cm)}</span><span>↗ ${fmtK(sh)}</span></div></div></a>`}
+        <div class="vm">${(ENG[x.k]||ENG.ig).map(([ic,l,...ks])=>`<span title="${l}">${ic} ${fmtK(sm(...ks))}</span>`).join('')}</div></div></a>`}
 function allPosts(){const ids=new Map(SOC.conns.map(c=>[c.id,c]));return SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=ids.get(p.conn_id);return Object.assign({},p,{c,k:PMAP[c.platform]})})}
 const ptabs=(cur,attr)=>`<div class="vtabs" role="tablist"><button ${attr}="all" class="${cur==='all'?'on':''}" style="--pc:#c99a3c"><span>Semua platform</span></button>${P.map(p=>`<button ${attr}="${p.k}" class="${p.k===cur?'on':''}" style="--pc:${p.c}">${logoS(p.k,18)}<span>${p.l}</span></button>`).join('')}</div>`;
 const emptyP=k=>SOC.conns.some(c=>PMAP[c.platform]===k)?`Akun ${esc(pOf(k).l)} sudah tersambung, postingannya belum masuk. Tunggu sinkron berikutnya.`:`Belum ada akun ${esc(pOf(k).l)} yang tersambung. Sambungkan di tab Atur.`;
@@ -233,7 +240,7 @@ function viralHTML(){const now=Date.now(),all=allPosts();
   else if(TRP.p!=='all'&&!all.some(x=>x.k===TRP.p))h+=`<div class="acc"><p class="hint" style="margin:0">${emptyP(TRP.p)}</p></div>`;
   else{const near=tIn.filter(x=>x._t.age<=7).sort((a,b)=>b._t.v-a._t.v)[0];
     h+=`<div class="acc"><b style="color:var(--ink)">Belum mencapai syarat trending.</b>${near?`<p class="hint" style="margin:0">Paling dekat: <b>${esc((near.caption||'').replace(/\s+/g,' ').slice(0,60))}</b> (${esc(akunOf(near.c))}), ${fmtN(near._t.v)} views. Kurang ${fmtN(TREND_MIN-near._t.v)} lagi.</p>`:''}</div>`}
-  h+=`<p class="vnote">Trending = minimal ${fmtN(TREND_MIN)} views dan views-nya masih naik.</p>`;
+  h+=`<p class="vnote">♥ like · 💬 komentar · ↗ share · 🔁 repost · ❝ quote · 🔖 simpan. Yang tampil menyesuaikan fitur tiap platform, — artinya angkanya tidak dikirim platform.<br>Trending = minimal ${fmtN(TREND_MIN)} views dan views-nya masih naik.</p>`;
   return h}
 function viralWire(el){el.querySelectorAll('[data-vp]').forEach(b=>b.onclick=()=>{VIR.p=b.dataset.vp;VIR.k='';renderHome()});
   el.querySelectorAll('[data-tp]').forEach(b=>b.onclick=()=>{TRP.p=b.dataset.tp;renderHome()});
