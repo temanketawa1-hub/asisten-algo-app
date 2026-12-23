@@ -939,14 +939,13 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   const w1=ps.filter(p=>age(p)<=7),w0=ps.filter(p=>age(p)>7&&age(p)<=14);const v1=w1.reduce((a,p)=>a+pv(p),0),v0=w0.reduce((a,p)=>a+pv(p),0);
   const totPosts=SOC.conns.reduce((t,c)=>{const pt=lastStat(c.id).m.posts_total;return t+(pt!=null&&pt!==''?Number(pt):SOC.posts.filter(p=>p.conn_id===c.id).length)},0);
   const G=groups();let fol=0,hasF=false,fd=0;G.forEach(x=>{if(x.fol!=null){fol+=x.fol;hasF=true}fd+=x.d7||0});
-  const mon=new Date();mon.setDate(1);mon.setHours(0,0,0,0);const repM=reps.filter(r=>(r.updated||0)>=mon.getTime()&&filled(r)).length;
-  const pct=(a,b)=>!b?null:Math.round((a-b)/b*100);const chg=(n,suf)=>n==null?'<i class="nt">belum ada pembanding</i>':`<i class="${n>0?'up':n<0?'dn':'nt'}">${n>0?'▲ ':n<0?'▼ ':''}${n>0?'+':''}${n.toLocaleString('id-ID')}${suf}</i>`;
+    const pct=(a,b)=>!b?null:Math.round((a-b)/b*100);const chg=(n,suf)=>n==null?'<i class="nt">belum ada pembanding</i>':`<i class="${n>0?'up':n<0?'dn':'nt'}">${n>0?'▲ ':n<0?'▼ ':''}${n>0?'+':''}${n.toLocaleString('id-ID')}${suf}</i>`;
   const jam=new Date().getHours(),sal=jam<11?'Selamat pagi':jam<15?'Selamat siang':jam<18?'Selamat sore':'Selamat malam';
   let h=`<div class="wrap1"><div class="hi"><b>${sal}${ROLE?(ROLE==='admin'?', Admin':''):''}</b><span>${new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span></div>`;
   h+=`<div class="kpis"><div class="kpi"><small>Views 7 hari</small><b>${fmtN(v1)}</b>${chg(pct(v1,v0),'% vs minggu lalu')}</div>
     <div class="kpi"><small>Total postingan</small><b>${SOC.conns.length?fmtN(totPosts):'—'}</b><i class="${w1.length?'up':'nt'}">${w1.length?'▲ +'+fmtN(w1.length)+' minggu ini':'semua akun tersambung'}</i></div>
     <div class="kpi"><small>Postingan 7 hari</small><b>${fmtN(w1.length)}</b><i class="nt">semua platform tersambung</i></div>
-    <div class="kpi"><small>Laporan bulan ini</small><b>${fmtN(repM)}</b><i class="nt">${new Date().toLocaleDateString('id-ID',{month:'long'})}</i></div></div>`;
+    <div class="kpi"><small>Total akun</small><b>${G.length?fmtN(G.length):'—'}</b><i class="nt">${SOC.conns.length?fmtN(SOC.conns.length)+' sambungan tersambung':'belum ada sambungan'}</i></div></div>`;
   // peringatan
   const warn=[];SOC.conns.forEach(c=>{const n=(c.username?'@'+c.username:c.name)+' ('+PNAME[c.platform]+')';
     {const m=lastStat(c.id).m;if(m&&m.posts_error&&!c.last_error)warn.push(n+': postingan belum bisa diambil. Buka Atur, ketuk akunnya untuk lihat alasannya.')}
