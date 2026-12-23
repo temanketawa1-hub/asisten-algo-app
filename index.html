@@ -940,6 +940,24 @@ function compareHTML(G){const rows=G.filter(x=>x.fol!=null||x.er!=null);if(rows.
   const td=t=>`<td style="padding:7px 4px;border-top:1px solid var(--line);white-space:nowrap">${t}</td>`;
   return `<div class="sec">⚖️ Perbandingan akun</div><div class="acc" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="color:var(--mute);text-align:left"><th style="padding:4px">Akun</th><th style="padding:4px">Followers</th><th style="padding:4px">7 hari</th><th style="padding:4px">ER</th></tr>`+rows.map(x=>`<tr>${td('<b>'+esc(x.name)+'</b>')}${td(x.fol!=null?fmtN(x.fol):'—')}${td(x.d7!=null?(x.d7>0?'▲ +':x.d7<0?'▼ ':'')+fmtN(x.d7):'—')}${td(erTxt(x.er))}</tr>`).join('')+`</table></div>`}
 
+/* ---------- Kenaikan views per hari (riwayat 10 hari per postingan) + filter rentang ---------- */
+let VH_DAYS=7;
+function viewsHarianHTML(){const D=864e5;const ids=new Set(SOC.conns.map(c=>c.id));const ps=allPosts().filter(x=>ids.has(x.conn_id)||x.c);
+  const keys=[];for(let i=VH_DAYS-1;i>=0;i--)keys.push(new Date(Date.now()-i*D).toISOString().slice(0,10));
+  const gain={};keys.forEach(k=>gain[k]=0);
+  ps.forEach(x=>{const vh=(x.metrics||{}).vh||{};const ds=Object.keys(vh).sort();for(let i=1;i<ds.length;i++){const d=ds[i];if(gain[d]!=null)gain[d]+=Math.max(0,nV(vh[d])-nV(vh[ds[i-1]]))}});
+  const vals=keys.map(k=>gain[k]);const total=vals.reduce((a,b)=>a+b,0);
+  const filt=`<div class="vtabs" role="tablist" style="margin-bottom:10px">${[7,10].map(n=>`<button data-vhd="${n}" class="${VH_DAYS===n?'on':''}"><span>${n} hari</span></button>`).join('')}</div>`;
+  let h=`<div class="sec">📈 Kenaikan views per hari</div><div class="acc">${filt}`;
+  if(!ps.some(x=>x.metrics&&x.metrics.vh&&Object.keys(x.metrics.vh).length>1)){
+    return h+`<p class="hint" style="margin:0">Grafik muncul setelah sinkron beberapa hari berturut-turut.</p></div>`}
+  const mx=Math.max(...vals,1);
+  h+=`<div style="display:flex;align-items:flex-end;gap:4px;height:120px">${keys.map((k,i)=>`<div title="${new Date(k).toLocaleDateString('id-ID',{day:'numeric',month:'short'})}: +${fmtN(vals[i])} views" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%"><div style="height:${Math.max(2,Math.round(vals[i]/mx*100))}%;background:var(--acc);border-radius:4px 4px 0 0;opacity:${vals[i]?1:.25}"></div></div>`).join('')}</div>`;
+  h+=`<div style="display:flex;gap:4px;margin-top:4px">${keys.map(k=>`<div style="flex:1;text-align:center;font-size:10px;color:var(--mute)">${new Date(k).toLocaleDateString('id-ID',{day:'numeric'})}</div>`).join('')}</div>`;
+  h+=`<div style="margin-top:10px;font-size:14px">Total ${VH_DAYS} hari: <b>+${fmtN(total)}</b> views</div></div>`;
+  return h}
+function vhWire(el){el.querySelectorAll('[data-vhd]').forEach(b=>b.onclick=()=>{VH_DAYS=Number(b.dataset.vhd);renderHome()})}
+
 function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Date.now(),D=864e5;
   const pv=p=>Number((p.metrics||{}).views||0),age=p=>p.posted_at?(now-new Date(p.posted_at))/D:999;
   const ids=new Set(SOC.conns.map(c=>c.id));const ps=SOC.posts.filter(p=>ids.has(p.conn_id));
@@ -948,7 +966,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   const G=groups();let fol=0,hasF=false,fd=0;G.forEach(x=>{if(x.fol!=null){fol+=x.fol;hasF=true}fd+=x.d7||0});
     const pct=(a,b)=>!b?null:Math.round((a-b)/b*100);const chg=(n,suf)=>n==null?'<i class="nt">belum ada pembanding</i>':`<i class="${n>0?'up':n<0?'dn':'nt'}">${n>0?'▲ ':n<0?'▼ ':''}${n>0?'+':''}${n.toLocaleString('id-ID')}${suf}</i>`;
   const jam=new Date().getHours(),sal=jam<11?'Selamat pagi':jam<15?'Selamat siang':jam<18?'Selamat sore':'Selamat malam';
-  let h=`<div class="wrap1"><div class="hi"><b>${sal}${ROLE?(ROLE==='admin'?', Admin':''):''}</b><span>${new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span></div>`;
+  let h=`<div class="wrap1"><div class="hi"><b>Hallo Algo 👋</b><span>${sal} · ${new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</span></div>`;
   h+=`<div class="kpis"><div class="kpi"><small>Views 7 hari</small><b>${fmtN(v1)}</b>${chg(pct(v1,v0),'% vs minggu lalu')}</div>
     <div class="kpi"><small>Total postingan</small><b>${SOC.conns.length?fmtN(totPosts):'—'}</b><i class="${w1.length?'up':'nt'}">${w1.length?'▲ +'+fmtN(w1.length)+' minggu ini':'semua akun tersambung'}</i></div>
     <div class="kpi"><small>Postingan 7 hari</small><b>${fmtN(w1.length)}</b><i class="nt">semua platform tersambung</i></div>
@@ -966,7 +984,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   const wf=G.filter(x=>x.fol!=null&&x.d7);if(wf.length){const up=[...wf].sort((a,b)=>b.d7-a.d7)[0],dn=[...wf].sort((a,b)=>a.d7-b.d7)[0];
     h+=`<div class="sec">Pergerakan akun minggu ini</div><div class="acc"><div class="mv"><div><small>Paling naik</small><b>${esc(up.name)}</b>${chg(up.d7,' followers')}</div>${dn!==up&&dn.d7<0?`<div><small>Paling turun</small><b>${esc(dn.name)}</b>${chg(dn.d7,' followers')}</div>`:`<div><small>Paling turun</small><b>Tidak ada</b><i class="nt">semua akun naik</i></div>`}</div></div>`}
   // perbandingan & leaderboard akun, heatmap jam posting
-  h+=leaderboardHTML(G)+compareHTML(G);
+  h+=viewsHarianHTML()+leaderboardHTML(G)+compareHTML(G);
   // wawasan (jam/hari/format terbaik + ekspor CSV)
   h+=insightHTML();
   // konten paling viral per platform & kategori
@@ -977,6 +995,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
     <button class="pri" id="hnew">${ic('plus')} Bikin laporan baru</button></div></div>`;
   el.innerHTML=h;viralWire(el);
   const bc=$('#bcsv');if(bc)bc.onclick=csvExport;
+  vhWire(el);
   const o=$('#hopen');if(o)o.onclick=()=>{cur=lr;renderPosts();showTab('lap')};
   $('#hnew').onclick=()=>{showTab('lap');$('#bnew').click()}}
 
