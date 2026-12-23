@@ -899,6 +899,40 @@ async function cetakPDF(G,judul,btn){const old=btn&&btn.innerHTML;if(btn){btn.di
   if(btn){btn.disabled=false;btn.innerHTML=old}}
 
 /* ---------- Beranda ---------- */
+/* ---------- Wawasan (v2): jam & hari posting terbaik (WIB), format terbaik, ekspor CSV ---------- */
+const WIB_FMT=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',weekday:'short',hour:'2-digit',hour12:false});
+const wibParts=iso=>{const parts=WIB_FMT.formatToParts(new Date(iso));const g=t=>(parts.find(p=>p.type===t)||{}).value;let hr=Number(g('hour'));if(hr===24)hr=0;return{hr,wd:g('weekday')}};
+const HARI_ID={Mon:'Senin',Tue:'Selasa',Wed:'Rabu',Thu:'Kamis',Fri:'Jumat',Sat:'Sabtu',Sun:'Minggu'};
+const BLOK=[['Dini hari','00–05',0,5],['Pagi','05–11',5,11],['Siang','11–15',11,15],['Sore','15–18',15,18],['Malam','18–24',18,24]];
+const WAWASAN_MIN=10;
+/* rata-rata views per kelompok; kelompok dengan kurang dari 2 postingan tidak ditampilkan (terlalu acak) */
+function rataViews(list,keyOf){const m=new Map();list.forEach(x=>{const k=keyOf(x);const a=m.get(k)||{k,n:0,v:0};a.n++;a.v+=ev(x);m.set(k,a)});
+  return [...m.values()].filter(a=>a.n>=2).map(a=>Object.assign(a,{avg:a.v/a.n})).sort((a,b)=>b.avg-a.avg)}
+function bestSlots(all){const withV=all.filter(x=>x.posted_at&&ev(x)>0);if(withV.length<WAWASAN_MIN)return null;
+  return{blok:rataViews(withV,x=>BLOK.findIndex(b=>{const {hr}=wibParts(x.posted_at);return hr>=b[2]&&hr<b[3]})),
+    hari:rataViews(withV,x=>HARI_ID[wibParts(x.posted_at).wd]||'-'),n:withV.length}}
+function formatRank(all){const withV=all.filter(x=>ev(x)>0);
+  return rataViews(withV,x=>x.k+'|'+kindName(x.k,x.kind)).map(a=>{const [pk,...nm]=a.k.split('|');return Object.assign(a,{pk,name:nm.join('|')})}).slice(0,5)}
+function insightHTML(){const all=allPosts();if(!all.length)return '';
+  const s=bestSlots(all),fr=formatRank(all);
+  if(!s&&!fr.length)return `<div class="sec">💡 Wawasan</div><div class="acc"><p class="hint" style="margin:0">Wawasan muncul setelah ada minimal ${WAWASAN_MIN} postingan dengan angka views.</p></div>`;
+  const bar=(label,val,max,sub)=>`<div style="margin:6px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>${esc(label)}</span><b>${fmtN(Math.round(val))}</b></div><div style="height:8px;border-radius:4px;background:var(--line);overflow:hidden"><div style="height:100%;width:${Math.max(4,Math.round(val/max*100))}%;background:var(--acc)"></div></div>${sub?`<small style="color:var(--mute)">${esc(sub)}</small>`:''}</div>`;
+  let h=`<div class="sec">💡 Wawasan</div><div class="acc">`;
+  if(s&&s.blok.length){const mx=s.blok[0].avg;h+=`<div style="font-weight:600">Jam posting terbaik (WIB)</div><small style="color:var(--mute)">rata-rata views per postingan</small>`+s.blok.map(b=>bar(BLOK[b.k][0]+' · '+BLOK[b.k][1],b.avg,mx,b.n+' postingan')).join('')}
+  if(s&&s.hari.length){const mx=s.hari[0].avg;h+=`<div style="font-weight:600;margin-top:12px">Hari posting terbaik</div>`+s.hari.slice(0,3).map(d=>bar(d.k,d.avg,mx,d.n+' postingan')).join('')}
+  if(fr.length){const mx=fr[0].avg;h+=`<div style="font-weight:600;margin-top:12px">Format konten terbaik</div>`+fr.map(f=>bar((pOf(f.pk)||{l:f.pk}).l+' · '+f.name,f.avg,mx,f.n+' postingan')).join('')}
+  h+=`<div style="margin-top:14px"><button class="ghost" id="bcsv">Unduh semua postingan (CSV)</button></div></div>`;
+  return h}
+/* ekspor semua postingan ke CSV (waktu dalam WIB; UTF-8 dengan BOM supaya Excel membacanya benar) */
+function csvExport(){const all=allPosts().sort((a,b)=>(a.posted_at||'')<(b.posted_at||'')?1:-1);if(!all.length)return;
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const head=['tanggal_wib','platform','akun','jenis','views','like','komentar','share_repost','link','caption'];
+  const rows=all.map(x=>{const m=x.metrics||{};const tgl=x.posted_at?new Date(x.posted_at).toLocaleString('sv-SE',{timeZone:'Asia/Jakarta'}):'';
+    return [tgl,(pOf(x.k)||{}).l||x.k,akunOf(x.c),kindName(x.k,x.kind),ev(x)||'',m.likes??'',m.comments??m.replies??'',m.shares??m.reposts??'',x.permalink||'',x.caption||''].map(q).join(',')});
+  const blob=new Blob(['\ufeff'+[head.join(','),...rows].join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='postingan-asisten-algo-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+
 function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Date.now(),D=864e5;
   const pv=p=>Number((p.metrics||{}).views||0),age=p=>p.posted_at?(now-new Date(p.posted_at))/D:999;
   const ids=new Set(SOC.conns.map(c=>c.id));const ps=SOC.posts.filter(p=>ids.has(p.conn_id));
@@ -925,6 +959,8 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   // naik turun
   const wf=G.filter(x=>x.fol!=null&&x.d7);if(wf.length){const up=[...wf].sort((a,b)=>b.d7-a.d7)[0],dn=[...wf].sort((a,b)=>a.d7-b.d7)[0];
     h+=`<div class="sec">Pergerakan akun minggu ini</div><div class="acc"><div class="mv"><div><small>Paling naik</small><b>${esc(up.name)}</b>${chg(up.d7,' followers')}</div>${dn!==up&&dn.d7<0?`<div><small>Paling turun</small><b>${esc(dn.name)}</b>${chg(dn.d7,' followers')}</div>`:`<div><small>Paling turun</small><b>Tidak ada</b><i class="nt">semua akun naik</i></div>`}</div></div>`}
+  // wawasan (jam/hari/format terbaik + ekspor CSV)
+  h+=insightHTML();
   // konten paling viral per platform & kategori
   h+=viralHTML();
   // laporan terakhir
@@ -932,6 +968,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   h+=`<div class="sec">Laporan</div><div class="acc">${lr?`<div class="lastrep"><div class="t"><b>${esc(lr.nama||'Laporan tanpa judul')}</b><small>${lr.items.filter(i=>i.akun||i.judul).length} postingan · diubah ${new Date(lr.updated||now).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small></div><button id="hopen">Buka</button></div>`:'<p class="hint" style="margin:0">Belum ada laporan.</p>'}
     <button class="pri" id="hnew">${ic('plus')} Bikin laporan baru</button></div></div>`;
   el.innerHTML=h;viralWire(el);
+  const bc=$('#bcsv');if(bc)bc.onclick=csvExport;
   const o=$('#hopen');if(o)o.onclick=()=>{cur=lr;renderPosts();showTab('lap')};
   $('#hnew').onclick=()=>{showTab('lap');$('#bnew').click()}}
 
