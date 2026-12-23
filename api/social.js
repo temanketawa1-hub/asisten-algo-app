@@ -4,6 +4,7 @@
 // - Browser tidak pernah menerima token platform maupun service-role key.
 // Satu alamat callback untuk semua platform: https://<domain>/api/social  (platform dibawa di "state").
 import crypto from 'node:crypto';
+import { vapidHeader, encryptPush } from '../lib/push.js';
 
 const GRAPH_FB = 'https://graph.facebook.com/v27.0';
 // Konfigurasi Facebook Login for Business khusus Halaman (aset: Halaman; izin: pages_show_list, pages_read_engagement, read_insights).
@@ -680,7 +681,7 @@ async function syncConnection(c) {
 }
 
 /* ---------- Notifikasi Telegram (v8). Aktif hanya kalau TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID diisi. ---------- */
-const alertsOn = () => !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
+const alertsOn = () => !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) || !!process.env.SUPABASE_SERVICE_ROLE_KEY;
 async function sendTelegram(text) {
   const r = await fetch('https://api.telegram.org/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -688,13 +689,49 @@ async function sendTelegram(text) {
   });
   if (!r.ok) throw new Error('Telegram ' + r.status);
 }
+// Pop-up web push ke semua perangkat yang sudah berlangganan (tabel push_subscriptions, lihat supabase/upgrade_v9.sql).
+async function pushOne(s, payload) {
+  const r = await fetch(s.endpoint, {
+    method: 'POST',
+    headers: {
+      TTL: '86400', Urgency: 'normal', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream',
+      Authorization: vapidHeader(new URL(s.endpoint).origin),
+    },
+    body: encryptPush(s.p256dh, s.auth, JSON.stringify(payload)),
+  });
+  // Langganan sudah tidak berlaku (dimatikan atau dihapus di HP): buang dari daftar.
+  if (r.status === 404 || r.status === 410) await rest('push_subscriptions?endpoint=eq.' + encodeURIComponent(s.endpoint), { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
+  if (!r.ok) throw new Error('Push ' + r.status);
+  return true;
+}
+async function pushTo(subs, payload) {
+  const out = await pool(subs, 5, (s) => pushOne(s, payload));
+  return out.filter((x) => x === true).length;
+}
+async function sendPush(payload) {
+  const subs = await rest('push_subscriptions?select=endpoint,p256dh,auth', { method: 'GET' }).catch(() => null);
+  return subs && subs.length ? pushTo(subs, payload) : 0;
+}
+// Satu kiriman ke semua kanal yang terpasang (Telegram dan pop-up HP). Dianggap terkirim kalau salah satu berhasil.
+async function sendAlert(text) {
+  const lines = String(text).split('\n');
+  let ok = false;
+  if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) {
+    try { await sendTelegram(text); ok = true; } catch (e) { console.log('telegram:', e.message); }
+  }
+  try {
+    const n = await sendPush({ title: lines[0].slice(0, 120), body: lines.slice(1).join(' ').slice(0, 300) || 'Asisten Algo', url: '/', tag: 'algo-' + Date.now() });
+    if (n > 0) ok = true;
+  } catch (e) { console.log('push:', e.message); }
+  return ok;
+}
 // Sekali kirim per kunci (tabel alert_log, lihat supabase/upgrade_v8.sql). Batas jumlah kirim per putaran supaya tidak banjir.
 async function alertOnce(key, text, budget) {
   if (budget.n <= 0) return false;
   const seen = await rest('alert_log?select=key&key=eq.' + encodeURIComponent(key), { method: 'GET' }).catch(() => null);
   if (seen === null || seen.length) return false; // tabel belum ada atau sudah pernah dikirim
   budget.n--;
-  await sendTelegram(text);
+  if (!(await sendAlert(text))) return false; // belum ada kanal yang berhasil: coba lagi di putaran berikutnya
   await upsert('alert_log', 'key', [{ key, sent_at: new Date().toISOString() }]);
   return true;
 }
@@ -797,6 +834,23 @@ export default async function handler(req, res) {
     const team = await teamOf(user);
     if (body.action === 'me') return res.status(200).json({ role: team.role, email: user.email, adminEmail: team.role === 'none' ? '' : team.adminEmail });
     if (team.role === 'none') return res.status(403).json({ error: 'Email ini belum didaftarkan admin.' });
+    /* ---- Notifikasi pop-up HP (web push) ---- */
+    if (body.action === 'pushSub') {
+      const sub = body.sub || {}; const ep = String(sub.endpoint || ''); const keys = sub.keys || {};
+      if (!/^https:\/\//.test(ep) || ep.length > 2000 || !keys.p256dh || !keys.auth) return res.status(400).json({ error: 'Data notifikasi tidak lengkap.' });
+      await upsert('push_subscriptions', 'endpoint', [{ endpoint: ep, user_id: user.id, p256dh: String(keys.p256dh).slice(0, 200), auth: String(keys.auth).slice(0, 100) }]);
+      return res.status(200).json({ ok: true });
+    }
+    if (body.action === 'pushOff') {
+      const ep = String(body.endpoint || '');
+      await rest('push_subscriptions?endpoint=eq.' + encodeURIComponent(ep) + '&user_id=eq.' + encodeURIComponent(user.id), { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+      return res.status(200).json({ ok: true });
+    }
+    if (body.action === 'pushTest') {
+      const subs = await rest('push_subscriptions?select=endpoint,p256dh,auth&user_id=eq.' + encodeURIComponent(user.id), { method: 'GET' }) || [];
+      const sent = subs.length ? await pushTo(subs, { title: 'Asisten Algo: tes notifikasi', body: 'Kalau kamu lihat ini, notifikasi HP sudah jalan.', url: '/', tag: 'algo-test' }) : 0;
+      return res.status(200).json({ sent });
+    }
     const isAdmin = team.role === 'admin';
     // User boleh tambah akun (start) dan perbarui (sync); putus akun & kelola anggota cuma admin.
     const ADMIN_ONLY = ['disconnect', 'members', 'addMember', 'removeMember'];

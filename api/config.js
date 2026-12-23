@@ -1,5 +1,6 @@
 // Memberi browser URL Supabase + publishable/anon key (aman publik karena data dijaga RLS).
 // TIDAK PERNAH mengirim service-role / secret key.
+import { vapidPublicKey } from '../lib/push.js';
 function isSecretKey(key) {
   if (!key) return false;
   if (key.startsWith('sb_secret_')) return true;
@@ -18,6 +19,7 @@ export default function handler(req, res) {
   let warning = '';
   if (isSecretKey(key)) { key = ''; warning = 'SUPABASE_ANON_KEY berisi secret/service-role key. Ganti dengan publishable/anon key.'; }
   const cfg = url && key ? { supabaseUrl: url, supabaseKey: key } : {};
+  if (cfg.supabaseUrl) cfg.vapidPublic = vapidPublicKey(); // kunci publik Web Push (bukan rahasia)
   // Platform mana yang kuncinya sudah diisi (cuma true/false, tanpa nilai rahasia)
   const core = !!(url && key && process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (cfg.supabaseUrl) cfg.social = {

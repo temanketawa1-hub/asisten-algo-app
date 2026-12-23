@@ -1028,6 +1028,43 @@ function openAdd(){const md=$('#pick');md.hidden=false;
     <div class="tips"><b>Tips</b><span>• Yang kebuka akun lama lagi? Keluar dulu dari akun itu di browser HP, lalu coba lagi.</span><span>• Muncul daftar akun dari Facebook? Centang semua akun yang mau disambung.</span><span>• Mau nambah banyak akun? Ulangi satu per satu.</span></div></div>`;
   const close=()=>{md.hidden=true;md.innerHTML=''};$('#pkx').onclick=close;md.onclick=e=>{if(e.target===md)close()};
   md.querySelectorAll('[data-conn]').forEach(b=>b.onclick=async()=>{if(DEMO)return toast('Mode contoh: tidak menyambung beneran.');if(b.classList.contains('off'))return toast(PNAME[b.dataset.conn]+' belum diaktifkan.');b.disabled=true;try{const j=await call('start',{platform:b.dataset.conn});location.href=j.url}catch(e){b.disabled=false;toast(String(e.message||e))}})}
+/* ---- Notifikasi pop-up HP (Web Push) ---- */
+const VAPID_PUB=CFG.vapidPublic||'';
+function b64uBytes(x){const p='='.repeat((4-x.length%4)%4);const b=atob((x+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+function pushBlockHTML(){if(DEMO||!sb||!user)return '';return `<div class="acc"><div class="n">Notifikasi HP</div><p class="hint" style="margin:0">Pop-up di HP atau laptop saat ada trending, akun turun, atau sambungan bermasalah. Isinya sama dengan kiriman Telegram.</p><div class="row" id="pushrow" style="flex-wrap:wrap;gap:8px"><span class="hint" style="margin:0">Mengecek…</span></div></div>`}
+async function pushState(){
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return 'unsupported';
+  if(!VAPID_PUB)return 'unsupported';
+  if(Notification.permission==='denied')return 'denied';
+  try{const reg=await navigator.serviceWorker.ready;return (await reg.pushManager.getSubscription())?'on':'off'}catch(e){return 'off'}
+}
+async function pushEnable(){
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted')throw new Error('Izin notifikasi belum diberikan.');
+  const reg=await navigator.serviceWorker.ready;
+  let s=await reg.pushManager.getSubscription();
+  if(s)await s.unsubscribe(); // kunci server bisa berubah: langganan lama dibuat ulang
+  s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uBytes(VAPID_PUB)});
+  try{await call('pushSub',{sub:s.toJSON()})}catch(e){await s.unsubscribe().catch(()=>{});throw e}
+}
+async function pushDisable(){
+  const reg=await navigator.serviceWorker.ready;const s=await reg.pushManager.getSubscription();
+  if(!s)return;await call('pushOff',{endpoint:s.endpoint}).catch(()=>{});await s.unsubscribe();
+}
+async function pushWire(el){
+  const row=el.querySelector('#pushrow');if(!row)return;
+  const st=await pushState();
+  const paint=html=>{row.innerHTML=html;
+    const on=row.querySelector('#pon'),t=row.querySelector('#ptest'),off=row.querySelector('#poff');
+    if(on)on.onclick=async()=>{on.disabled=true;try{await pushEnable();toast('Notifikasi HP aktif.')}catch(e){toast(e.message||'Gagal mengaktifkan')}pushWire(el)};
+    if(t)t.onclick=async()=>{t.disabled=true;try{const r=await call('pushTest',{});toast(r.sent?'Tes terkirim. Cek layar HP.':'Belum ada perangkat terdaftar.')}catch(e){toast(e.message||'Gagal mengirim tes')}t.disabled=false};
+    if(off)off.onclick=async()=>{off.disabled=true;try{await pushDisable();toast('Notifikasi HP dimatikan.')}catch(e){toast(e.message||'Gagal')}pushWire(el)};
+  };
+  if(st==='unsupported')return paint('<span class="hint" style="margin:0">Browser ini belum mendukung notifikasi. Di iPhone: buka Safari, ketuk Bagikan, lalu Tambah ke Layar Utama (iOS 16.4 ke atas), dan buka aplikasi dari ikon itu.</span>');
+  if(st==='denied')return paint('<span class="hint" style="margin:0">Izin notifikasi diblokir. Buka pengaturan browser atau HP untuk mengizinkannya, lalu muat ulang.</span>');
+  if(st==='on')return paint('<span class="hint" style="margin:0">Aktif di perangkat ini.</span><button class="ghost" id="ptest">Tes</button><button class="ghost" id="poff">Matikan</button>');
+  paint('<button class="pri" id="pon">Aktifkan notifikasi HP</button>');
+}
 function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE==='admin'||DEMO;
   h+=`<div class="acc"><div class="n">Akun</div>`;
   if(DEMO)h+=`<p class="hint" style="margin:0">Mode contoh. Buka tanpa <b>?demo=1</b> untuk masuk dengan akun asli.</p>`;
@@ -1048,8 +1085,8 @@ function renderSet(){const el=$('#setdyn');if(!el)return;let h='';const ADM=ROLE
       ${ADM?`<label class="hint" style="margin:0">Masuk ke akun laporan</label><input list="akl" data-ca="${esc(c.id)}" value="${esc(akunOf(c))}" placeholder="Nama akun di laporan">`:''}
       <div class="row"><button data-sync="${esc(c.id)}">${ic('sync',16)} Perbarui</button>${ADM?`<button class="ghost" data-dis="${esc(c.id)}">Putuskan</button>`:''}</div></div></details>`};
   h+=`<div style="display:grid;gap:6px">`+(SOC.conns.length?PLATS.filter(p=>SOC.conns.some(c=>c.platform===p)).flatMap(p=>SOC.conns.filter(c=>c.platform===p)).map(connRow).join(''):`<div class="hint" style="margin:0">${sb&&user||DEMO?'Belum ada akun tersambung.':'Masuk dulu untuk melihat akun.'}</div>`)+`</div>`;
-  h+=`</div>`+novHTML();
-  el.innerHTML=h;novWire(el);if(sb&&user)setSync(busy||tm?'busy':'ok');
+  h+=`</div>`+novHTML()+pushBlockHTML();
+  el.innerHTML=h;novWire(el);pushWire(el);if(sb&&user)setSync(busy||tm?'busy':'ok');
   const lo=$('#blogout');if(lo)lo.onclick=async()=>{if(tm){clearTimeout(tm);await flush()}await sb.auth.signOut();location.reload()};
   const ba=$('#baddacc');if(ba)ba.onclick=openAdd;
   el.querySelectorAll('[data-ca]').forEach(i=>i.onchange=()=>{CA[i.dataset.ca]=i.value.trim();save();toast('Disimpan.')});
