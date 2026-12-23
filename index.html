@@ -933,15 +933,7 @@ function csvExport(){const all=allPosts().sort((a,b)=>(a.posted_at||'')<(b.poste
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='postingan-asisten-algo-'+new Date().toISOString().slice(0,10)+'.csv';
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 
-/* ---------- Heatmap, leaderboard, perbandingan akun (v3) ---------- */
-const WEEK=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'];
-function heatmapHTML(all){const withV=all.filter(x=>x.posted_at&&ev(x)>0);if(withV.length<WAWASAN_MIN)return '';
-  const cell={};withV.forEach(x=>{const {hr,wd}=wibParts(x.posted_at);const r=WEEK.indexOf(HARI_ID[wd]);const c=Math.floor(hr/2);const k=r+'|'+c;const a=cell[k]||(cell[k]={n:0,v:0});a.n++;a.v+=ev(x)});
-  const max=Math.max(...Object.values(cell).map(a=>a.v/a.n),1);
-  let h=`<div class="sec">🗓️ Heatmap jam posting (WIB)</div><div class="acc"><small style="color:var(--mute)">Makin pekat berarti rata-rata views makin tinggi. Kotak kosong berarti belum ada postingan di jam itu.</small><div style="overflow-x:auto;margin-top:8px"><table style="border-collapse:separate;border-spacing:3px;font-size:11px;width:100%"><tr><td></td>${Array.from({length:12},(_,c)=>`<td style="text-align:center;color:var(--mute)">${String(c*2).padStart(2,'0')}</td>`).join('')}</tr>`;
-  WEEK.forEach((d,r)=>{h+=`<tr><td style="color:var(--mute);white-space:nowrap;padding-right:4px">${d.slice(0,3)}</td>`;for(let c=0;c<12;c++){const a=cell[r+'|'+c];const v=a?a.v/a.n:0;const op=a?Math.max(.15,v/max):0;
-    h+=`<td title="${a?d+' '+String(c*2).padStart(2,'0')+':00 · '+a.n+' postingan · rata-rata '+fmtN(Math.round(v))+' views':'belum ada postingan'}" style="height:22px;border-radius:4px;background:${a?'rgba(46,125,107,'+op.toFixed(2)+')':'var(--line)'};opacity:${a?1:.35}"></td>`}h+='</tr>'});
-  return h+`</table></div></div>`}
+/* ---------- Leaderboard & perbandingan akun (v3) ---------- */
 function leaderboardHTML(G){const rows=G.filter(x=>x.nPost||x.conns.length).slice(0,5);if(!rows.length)return '';
   return `<div class="sec">🏅 Leaderboard akun</div><div class="acc">`+rows.map((x,i)=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;${i?'border-top:1px solid var(--line)':''}"><div><small style="color:var(--mute)">#${i+1}</small> <b>${esc(x.name)}</b></div><div style="text-align:right"><b>${fmtN(x.v28+x.rvT)}</b><small style="color:var(--mute)"> views</small></div></div>`).join('')+`</div>`}
 function compareHTML(G){const rows=G.filter(x=>x.fol!=null||x.er!=null);if(rows.length<2)return '';
@@ -974,7 +966,7 @@ function renderHome(){const el=$('#vHome');if(!el||el.hidden)return;const now=Da
   const wf=G.filter(x=>x.fol!=null&&x.d7);if(wf.length){const up=[...wf].sort((a,b)=>b.d7-a.d7)[0],dn=[...wf].sort((a,b)=>a.d7-b.d7)[0];
     h+=`<div class="sec">Pergerakan akun minggu ini</div><div class="acc"><div class="mv"><div><small>Paling naik</small><b>${esc(up.name)}</b>${chg(up.d7,' followers')}</div>${dn!==up&&dn.d7<0?`<div><small>Paling turun</small><b>${esc(dn.name)}</b>${chg(dn.d7,' followers')}</div>`:`<div><small>Paling turun</small><b>Tidak ada</b><i class="nt">semua akun naik</i></div>`}</div></div>`}
   // perbandingan & leaderboard akun, heatmap jam posting
-  h+=leaderboardHTML(G)+compareHTML(G)+heatmapHTML(allPosts());
+  h+=leaderboardHTML(G)+compareHTML(G);
   // wawasan (jam/hari/format terbaik + ekspor CSV)
   h+=insightHTML();
   // konten paling viral per platform & kategori
