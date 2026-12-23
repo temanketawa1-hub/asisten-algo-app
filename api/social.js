@@ -679,6 +679,61 @@ async function syncConnection(c) {
   return { id: c.id, platform: c.platform, followers: s.followers, username: s.username || c.username, metrics: s.metrics, posts: (s.posts || []).length };
 }
 
+/* ---------- Notifikasi Telegram (v8). Aktif hanya kalau TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID diisi. ---------- */
+const alertsOn = () => !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
+async function sendTelegram(text) {
+  const r = await fetch('https://api.telegram.org/bot' + process.env.TELEGRAM_BOT_TOKEN + '/sendMessage', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: process.env.TELEGRAM_CHAT_ID, text: String(text).slice(0, 3500), disable_web_page_preview: true }),
+  });
+  if (!r.ok) throw new Error('Telegram ' + r.status);
+}
+// Sekali kirim per kunci (tabel alert_log, lihat supabase/upgrade_v8.sql). Batas jumlah kirim per putaran supaya tidak banjir.
+async function alertOnce(key, text, budget) {
+  if (budget.n <= 0) return false;
+  const seen = await rest('alert_log?select=key&key=eq.' + encodeURIComponent(key), { method: 'GET' }).catch(() => null);
+  if (seen === null || seen.length) return false; // tabel belum ada atau sudah pernah dikirim
+  budget.n--;
+  await sendTelegram(text);
+  await upsert('alert_log', 'key', [{ key, sent_at: new Date().toISOString() }]);
+  return true;
+}
+async function checkAlerts() {
+  const budget = { n: 5 };
+  const day = isoDay(Date.now());
+  const VIEWS = Number(process.env.ALERT_VIEWS || 10000);
+  const conns = await rest('social_connections?select=id,platform,username,name,last_error,token_expires_at', { method: 'GET' }) || [];
+  const byId = new Map(conns.map(c => [c.id, c]));
+  const nm = c => (c.username ? '@' + c.username : (c.name || 'akun')) + ' (' + c.platform + ')';
+  // 1) sambungan bermasalah atau token hampir habis
+  for (const c of conns) {
+    if (c.last_error) await alertOnce('err:' + c.id + ':' + day, '⚠️ ' + nm(c) + ' gagal diperbarui: ' + c.last_error + '\nBuka Atur lalu ketuk Perbarui.', budget);
+    if (c.token_expires_at && new Date(c.token_expires_at) - Date.now() < 7 * 864e5)
+      await alertOnce('token:' + c.id + ':' + day, '⏳ Sambungan ' + nm(c) + ' habis ' + new Date(c.token_expires_at).toISOString().slice(0, 10) + '. Sambungkan ulang di Atur.', budget);
+  }
+  // 2) trending: postingan 7 hari terakhir yang views-nya sudah lewat ambang
+  const since = encodeURIComponent(new Date(Date.now() - 7 * 864e5).toISOString());
+  const posts = await rest('social_posts?select=conn_id,ext_id,caption,permalink,metrics&posted_at=gte.' + since + '&limit=500', { method: 'GET' }) || [];
+  for (const p of posts) {
+    const v = Number((p.metrics || {}).views || 0);
+    const c = byId.get(p.conn_id);
+    if (!c || v < VIEWS) continue;
+    await alertOnce('viral:' + p.conn_id + ':' + p.ext_id, '🔥 Trending: ' + nm(c) + ' tembus ' + v.toLocaleString('id-ID') + ' views\n' + String(p.caption || '').slice(0, 120) + (p.permalink ? '\n' + p.permalink : ''), budget);
+  }
+  // 3) akun turun: followers 7 hari terakhir turun cukup besar (minimal 5 orang atau 2%)
+  const ago = isoDay(Date.now() - 7 * 864e5);
+  const stats = await rest('social_stats?select=conn_id,day,followers&day=gte.' + ago + '&order=day.asc&limit=2000', { method: 'GET' }) || [];
+  const per = new Map();
+  stats.forEach(x => { if (x.followers == null) return; const a = per.get(x.conn_id) || []; a.push(x); per.set(x.conn_id, a) });
+  for (const [cid, a] of per) {
+    const c = byId.get(cid);
+    if (!c || a.length < 2) continue;
+    const first = a[0].followers, last = a[a.length - 1].followers, drop = first - last;
+    if (drop >= Math.max(5, first * 0.02))
+      await alertOnce('turun:' + cid + ':' + day, '📉 Followers ' + nm(c) + ' turun ' + drop + ' dalam 7 hari (' + first + ' → ' + last + ').', budget);
+  }
+}
+
 const PUBLIC_COLS = 'id,platform,ext_id,username,name,avatar_url,created_at,token_expires_at,last_synced_at,last_error';
 
 export default async function handler(req, res) {
@@ -710,6 +765,7 @@ export default async function handler(req, res) {
     if (body.action === 'pump') {
       const t0 = Date.now();
       let synced = 0;
+      if (alertsOn()) await checkAlerts().catch(e => console.log('alerts:', e.message));
       // Biasa: tiap ~1 jam. X: tiap X_SYNC_HOURS jam (default 24) karena X API bayar per data.
       const ago = (h) => encodeURIComponent(new Date(Date.now() - h * 3600 * 1000 + 5 * 60 * 1000).toISOString());
       const xh = SYNC_HOURS().x;
