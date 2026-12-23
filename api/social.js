@@ -714,10 +714,11 @@ export default async function handler(req, res) {
       const ago = (h) => encodeURIComponent(new Date(Date.now() - h * 3600 * 1000 + 5 * 60 * 1000).toISOString());
       const xh = SYNC_HOURS().x;
       const stale = await rest('social_connections?select=*&or=(last_synced_at.is.null,and(platform.neq.x,last_synced_at.lt.' + ago(1) + '),and(platform.eq.x,last_synced_at.lt.' + ago(xh) + '))&order=last_synced_at.asc.nullsfirst&limit=4', { method: 'GET' }) || [];
-      // Tiap sambungan dibatasi PER_CONN_MS. Sambungan yang macet dicatat sebagai error, tidak menghalangi yang lain.
-      const PER_CONN_MS = 20000;
-      await pool(stale, 2, async (c) => {
-        if (Date.now() - t0 > 25000) return; // jangan mulai sambungan baru kalau waktu hampir habis (batas fungsi 60 dtk)
+      // Satu sambungan per waktu, dibatasi PER_CONN_MS. Akun yang sinkronnya lama (banyak panggilan API) butuh waktu panjang,
+      // jadi batasnya tidak boleh terlalu kecil. Sambungan yang macet dicatat sebagai error dan urutannya bergeser ke belakang.
+      const PER_CONN_MS = 45000;
+      await pool(stale, 1, async (c) => {
+        if (Date.now() - t0 > 10000) return; // jangan mulai sambungan baru setelah 10 dtk (batas fungsi 60 dtk)
         // Tandai waktu mulai dulu: sambungan yang macet tidak lagi selalu jadi urutan pertama di antrian berikutnya.
         await patch('social_connections', 'id=eq.' + encodeURIComponent(c.id), { last_synced_at: new Date().toISOString() }).catch(() => {});
         let timer;
