@@ -447,7 +447,7 @@ async function pushWire(el){
   const paint=html=>{row.innerHTML=html;
     const on=row.querySelector('#pon'),t=row.querySelector('#ptest'),off=row.querySelector('#poff');
     if(on)on.onclick=async()=>{on.disabled=true;try{await pushEnable();toast('Notifikasi HP aktif.')}catch(e){toast(e.message||'Gagal mengaktifkan')}pushWire(el)};
-    if(t)t.onclick=async()=>{t.disabled=true;try{const r=await call('pushTest',{});toast(r.sent?'Tes terkirim. Cek layar HP.':'Belum ada perangkat terdaftar.')}catch(e){toast(e.message||'Gagal mengirim tes')}t.disabled=false};
+    if(t)t.onclick=async()=>{t.disabled=true;try{const r=await call('pushTest',{});toast(!r.total?'Belum ada perangkat terdaftar.':r.sent?'Tes terkirim ('+r.sent+'/'+r.total+'). Cek layar HP.':'Gagal kirim ke '+r.total+' perangkat. Cek log Vercel.')}catch(e){toast(e.message||'Gagal mengirim tes')}t.disabled=false};
     if(off)off.onclick=async()=>{off.disabled=true;try{await pushDisable();toast('Notifikasi HP dimatikan.')}catch(e){toast(e.message||'Gagal')}pushWire(el)};
   };
   if(st==='unsupported')return paint('<span class="hint" style="margin:0">Browser ini belum mendukung notifikasi. Di iPhone: buka Safari, ketuk Bagikan, lalu Tambah ke Layar Utama (iOS 16.4 ke atas), dan buka aplikasi dari ikon itu.</span>');

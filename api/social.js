@@ -699,7 +699,9 @@ async function pushOne(s, payload) {
     },
     body: encryptPush(s.p256dh, s.auth, JSON.stringify(payload)),
   });
-  // Langganan sudah tidak berlaku (dimatikan atau dihapus di HP): buang dari daftar.
+  console.log('push', r.status, new URL(s.endpoint).host);
+  if (!r.ok) console.log('push body:', (await r.text().catch(() => '')).slice(0, 200));
+  // Langganan sudah tidak berlaku (dihapus atau dimatikan di HP): buang dari daftar.
   if (r.status === 404 || r.status === 410) await rest('push_subscriptions?endpoint=eq.' + encodeURIComponent(s.endpoint), { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
   if (!r.ok) throw new Error('Push ' + r.status);
   return true;
@@ -849,7 +851,7 @@ export default async function handler(req, res) {
     if (body.action === 'pushTest') {
       const subs = await rest('push_subscriptions?select=endpoint,p256dh,auth&user_id=eq.' + encodeURIComponent(user.id), { method: 'GET' }) || [];
       const sent = subs.length ? await pushTo(subs, { title: 'Asisten Algo: tes notifikasi', body: 'Kalau kamu lihat ini, notifikasi HP sudah jalan.', url: '/', tag: 'algo-test' }) : 0;
-      return res.status(200).json({ sent });
+      return res.status(200).json({ sent, total: subs.length });
     }
     const isAdmin = team.role === 'admin';
     // User boleh tambah akun (start) dan perbarui (sync); putus akun & kelola anggota cuma admin.
