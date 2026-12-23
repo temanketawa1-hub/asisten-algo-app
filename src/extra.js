@@ -210,12 +210,12 @@ const ENG={ig:[['♥','like','likes'],['💬','komentar','comments'],['🔁','re
 const NA=new Set(['fb_saved']);
 function vCard(x,i,badge){const m=x.metrics||{},v=ev(x),man=!apiV(x)&&v>0,has=k=>m[k]!=null&&m[k]!=='',sm=(...ks)=>ks.some(has)?ks.reduce((t,k)=>t+Number(m[k]||0),0):null;
   const cap=(x.caption||'(tanpa caption)').replace(/\s+/g,' ').trim();
-  return `<a class="vcard" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pOf(x.k).c}">
+  return `<a class="vcard${x.tr?' hot':''}" href="${esc(x.permalink||'#')}" target="_blank" rel="noopener" style="--pc:${pOf(x.k).c}">
       <div class="cv">${x.thumb?`<img src="${esc(x.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<div class="cvt">${esc(cap.slice(0,70))}</div>
         <span class="rk2">${badge||''}${i+1}</span><span class="pl2">${logoS(x.k,14)}</span>
         <span class="vw">▶ ${v?fmtN(v)+(man?'*':''):'—'}</span></div>
       <div class="vi"><b>${esc(cap.slice(0,70))}</b><small>${esc(akunOf(x.c))}</small>
-        ${x.tr?`<div class="tg">▲ +${fmtN(Math.round(x.tr.gain))}</div>`:''}
+        ${x.tr?`<div class="tg"><span class="bdg hot">🔥 Trending</span> ▲ +${fmtN(Math.round(x.tr.gain))}</div>`:''}
         <div class="vm">${(ENG[x.k]||ENG.ig).map(([ic,l,...ks])=>`<span title="${l}">${ic} ${NA.has(ks[0])&&!has(ks[0])?'—':fmtK(sm(...ks)||0)}</span>`).join('')}</div></div></a>`}
 function allPosts(){const ids=new Map(SOC.conns.map(c=>[c.id,c]));return SOC.posts.filter(p=>ids.has(p.conn_id)).map(p=>{const c=ids.get(p.conn_id);return Object.assign({},p,{c,k:PMAP[c.platform]})})}
 const ptabs=(cur,attr)=>`<div class="vtabs" role="tablist"><button ${attr}="all" class="${cur==='all'?'on':''}" style="--pc:#c99a3c"><span>Semua platform</span></button>${P.map(p=>`<button ${attr}="${p.k}" class="${p.k===cur?'on':''}" style="--pc:${p.c}">${logoS(p.k,18)}<span>${p.l}</span></button>`).join('')}</div>`;
@@ -336,12 +336,21 @@ function csvExport(){const all=allPosts().sort((a,b)=>(a.posted_at||'')<(b.poste
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='postingan-asisten-algo-'+new Date().toISOString().slice(0,10)+'.csv';
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
 
+/* ---------- Penanda akun (v4): centang biru, lagi naik, performa laku ---------- */
+const VERIF_FOL=1000;
+const CHECK_SVG='<svg class="vrf" width="15" height="15" viewBox="0 0 24 24" role="img" aria-label="Akun terverifikasi"><circle cx="12" cy="12" r="11" fill="#1d9bf0"/><path d="M7 12.5l3.2 3.1L17 9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const isVerified=x=>x.fol!=null&&x.fol>=VERIF_FOL;
+const isRising=x=>x.d7!=null&&x.d7>0&&(x.fol?x.d7/x.fol>=0.02:true);
+const isPerforming=x=>x.er!=null&&x.er>=4&&(x.d7||0)>=0&&(x.nPost||0)>=3;
+function badgesHTML(x){let b='';if(isRising(x))b+=`<span class="bdg rise"><i>⬆</i> Lagi naik</span>`;if(isPerforming(x))b+=`<span class="bdg perf">⭐ Performa laku</span>`;return b}
+function namaHTML(x){return `<b>${esc(x.name)}</b>${isVerified(x)?CHECK_SVG:''}`}
+
 /* ---------- Leaderboard & perbandingan akun (v3) ---------- */
 function leaderboardHTML(G){const rows=G.filter(x=>x.nPost||x.conns.length).slice(0,5);if(!rows.length)return '';
-  return `<div class="sec">🏅 Leaderboard akun</div><div class="acc">`+rows.map((x,i)=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;${i?'border-top:1px solid var(--line)':''}"><div><small style="color:var(--mute)">#${i+1}</small> <b>${esc(x.name)}</b></div><div style="text-align:right"><b>${fmtN(x.v28+x.rvT)}</b><small style="color:var(--mute)"> views</small></div></div>`).join('')+`</div>`}
+  return `<div class="sec">🏅 Leaderboard akun</div><div class="acc">`+rows.map((x,i)=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;${i?'border-top:1px solid var(--line)':''}"><div><small style="color:var(--mute)">#${i+1}</small> ${namaHTML(x)}${badgesHTML(x)}</div><div style="text-align:right"><b>${fmtN(x.v28+x.rvT)}</b><small style="color:var(--mute)"> views</small></div></div>`).join('')+`</div>`}
 function compareHTML(G){const rows=G.filter(x=>x.fol!=null||x.er!=null);if(rows.length<2)return '';
   const td=t=>`<td style="padding:7px 4px;border-top:1px solid var(--line);white-space:nowrap">${t}</td>`;
-  return `<div class="sec">⚖️ Perbandingan akun</div><div class="acc" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="color:var(--mute);text-align:left"><th style="padding:4px">Akun</th><th style="padding:4px">Followers</th><th style="padding:4px">7 hari</th><th style="padding:4px">ER</th></tr>`+rows.map(x=>`<tr>${td('<b>'+esc(x.name)+'</b>')}${td(x.fol!=null?fmtN(x.fol):'—')}${td(x.d7!=null?(x.d7>0?'▲ +':x.d7<0?'▼ ':'')+fmtN(x.d7):'—')}${td(erTxt(x.er))}</tr>`).join('')+`</table></div>`}
+  return `<div class="sec">⚖️ Perbandingan akun</div><div class="acc" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="color:var(--mute);text-align:left"><th style="padding:4px">Akun</th><th style="padding:4px">Followers</th><th style="padding:4px">7 hari</th><th style="padding:4px">ER</th></tr>`+rows.map(x=>`<tr>${td(namaHTML(x)+badgesHTML(x))}${td(x.fol!=null?fmtN(x.fol):'—')}${td(x.d7!=null?(x.d7>0?'▲ +':x.d7<0?'▼ ':'')+fmtN(x.d7):'—')}${td(erTxt(x.er))}</tr>`).join('')+`</table></div>`}
 
 /* ---------- Kenaikan views per hari (riwayat 10 hari per postingan) + filter rentang ---------- */
 let VH_DAYS=7;
